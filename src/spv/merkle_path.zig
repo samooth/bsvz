@@ -25,23 +25,32 @@ pub const MerklePath = struct {
         data: []const u8,
         cursor: *usize,
     ) !MerklePath {
+        if (cursor.* > data.len) return error.EndOfStream;
         const index = try primitives.varint.VarInt.parse(data[cursor.*..]);
         cursor.* += index.len;
         const block_height = std.math.cast(u32, index.value) orelse return error.Overflow;
 
-        if (data.len < cursor.* + 1) return error.EndOfStream;
+        if (cursor.* > data.len or data.len - cursor.* < 1) return error.EndOfStream;
         const tree_height = data[cursor.*];
         cursor.* += 1;
+        // Each level needs at least its leaf-count varint.
+        if (tree_height > data.len - cursor.*) return error.EndOfStream;
 
         var levels = try allocator.alloc([]PathElement, tree_height);
-        errdefer allocator.free(levels);
-
         var level: usize = 0;
+        errdefer {
+            for (levels[0..level]) |done_level| allocator.free(done_level);
+            allocator.free(levels);
+        }
+
         while (level < tree_height) : (level += 1) {
+            if (cursor.* > data.len) return error.EndOfStream;
             const count = try primitives.varint.VarInt.parse(data[cursor.*..]);
             cursor.* += count.len;
             const leaf_count = std.math.cast(usize, count.value) orelse return error.Overflow;
-            var leaves = try allocator.alloc(PathElement, leaf_count);
+            // Each leaf occupies at least its offset varint and flags byte.
+            if (cursor.* > data.len or leaf_count > (data.len - cursor.*) / 2) return error.EndOfStream;
+            const leaves = try allocator.alloc(PathElement, leaf_count);
             errdefer allocator.free(leaves);
 
             var leaf_index: usize = 0;

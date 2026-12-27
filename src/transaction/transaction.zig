@@ -123,8 +123,9 @@ pub const Transaction = struct {
     /// Parses one transaction starting at `cursor` and advances it.
     ///
     /// Accepts the extended format that embeds source outputs. Fails with
-    /// `EndOfStream`, `InvalidAmount`, `NonCanonical` or `Overflow` on
-    /// malformed input; the caller owns the result.
+    /// `EndOfStream`, `NonCanonical` or `Overflow` on malformed input; output
+    /// amounts are validated by `transaction.rules`, which reports
+    /// `NegativeOutput`/`OutputTooLarge`. The caller owns the result.
     pub fn parseFromCursor(
         allocator: std.mem.Allocator,
         bytes: []const u8,
@@ -204,8 +205,6 @@ pub const Transaction = struct {
                 cursor.* += src_len_varint.len;
                 const src_len = std.math.cast(usize, src_len_varint.value) orelse return error.Overflow;
                 if (src_len > 0) {
-                    if (satoshis < 0) return error.NegativeOutput;
-                    if (satoshis > primitives.money.max_money) return error.OutputTooLarge;
                     try requireRemaining(bytes, cursor.*, src_len);
                     source_output = .{
                         .satoshis = satoshis,
@@ -241,8 +240,6 @@ pub const Transaction = struct {
         for (outputs) |*output| {
             try requireRemaining(bytes, cursor.*, 8);
             const satoshis = try readIntLE(i64, bytes, cursor);
-            if (satoshis < 0) return error.NegativeOutput;
-            if (satoshis > primitives.money.max_money) return error.OutputTooLarge;
             const script_len_varint = try primitives.varint.VarInt.parseCanonical(bytes[cursor.*..]);
             cursor.* += script_len_varint.len;
             const script_len = std.math.cast(usize, script_len_varint.value) orelse return error.Overflow;
@@ -786,18 +783,22 @@ test "transaction convenience wrappers expose coinbase and fee helpers" {
     try std.testing.expectEqual(@as(u64, 50), try tx.getFee());
 }
 
-test "transaction parse rejects out-of-range output amounts" {
+test "transaction parse decodes out-of-range output amounts for rules to reject" {
     const allocator = std.testing.allocator;
 
     // One output of -1 satoshi.
     const negative = try primitives.hex.decode(allocator, "010000000001ffffffffffffffff015100000000");
     defer allocator.free(negative);
-    try std.testing.expectError(error.InvalidAmount, Transaction.parse(allocator, negative));
+    const neg_tx = try Transaction.parse(allocator, negative);
+    defer neg_tx.deinit(allocator);
+    try std.testing.expectEqual(@as(i64, -1), neg_tx.outputs[0].satoshis);
 
     // One output of MAX_MONEY + 1.
-    const too_large = try primitives.hex.decode(allocator, "010000000001010040075af0750700015100000000");
+    const too_large = try primitives.hex.decode(allocator, "0100000000010140075af0750700015100000000");
     defer allocator.free(too_large);
-    try std.testing.expectError(error.InvalidAmount, Transaction.parse(allocator, too_large));
+    const big_tx = try Transaction.parse(allocator, too_large);
+    defer big_tx.deinit(allocator);
+    try std.testing.expectEqual(primitives.money.max_money + 1, big_tx.outputs[0].satoshis);
 }
 
 test "transaction parse rejects non-canonical varints" {

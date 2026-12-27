@@ -168,12 +168,12 @@ const Totals = struct {
     failures: usize = 0,
 };
 
-fn runFile(path: []const u8, should_be_valid: bool) !Totals {
+fn runFile(path: []const u8, should_be_valid: bool) !?Totals {
     const allocator = std.testing.allocator;
     const file = std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, allocator, .limited(4 * 1024 * 1024)) catch |err| switch (err) {
         error.FileNotFound => {
             std.debug.print("skipping node tx corpus: {s} not found\n", .{path});
-            return .{};
+            return null;
         },
         else => return err,
     };
@@ -228,7 +228,7 @@ fn runFile(path: []const u8, should_be_valid: bool) !Totals {
 }
 
 test "every case in the node's tx_valid.json gives the node's verdict" {
-    const totals = try runFile(valid_path, true);
+    const totals = (try runFile(valid_path, true)) orelse return;
     std.debug.print("node tx_valid.json: {} cases ({} flag sets), {} differ by era as listed, {} comments\n", .{
         totals.cases, totals.flag_sets, totals.era_differences, totals.comments,
     });
@@ -238,7 +238,7 @@ test "every case in the node's tx_valid.json gives the node's verdict" {
 }
 
 test "every case in the node's tx_invalid.json is refused, by the rule the node refuses it with" {
-    const totals = try runFile(invalid_path, false);
+    const totals = (try runFile(invalid_path, false)) orelse return;
     std.debug.print("node tx_invalid.json: {} cases, {} refused by the transaction rules, {} by scripts, {} comments\n", .{
         totals.cases, totals.refused_by_rules, totals.refused_by_scripts, totals.comments,
     });
