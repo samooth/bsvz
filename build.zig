@@ -9,6 +9,10 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    if (target.result.os.tag == .windows) {
+        // util.randomBytes calls ProcessPrng from bcryptprimitives.dll.
+        root_module.linkSystemLibrary("bcryptprimitives", .{});
+    }
     _ = b.addModule("bsvz", .{
         .root_source_file = b.path("src/lib.zig"),
         .target = target,
@@ -102,14 +106,24 @@ pub fn build(b: *std.Build) void {
     // The fuzz artifact is built with the LLVM backend: the self-hosted x86_64
     // backend does not emit the sancov instrumentation the fuzzer needs, which
     // shows up as "corrupted coverage file ... pcs_len was zero".
-    const fuzz_tests = b.addTest(.{
-        .root_module = test_module,
-        .use_llvm = true,
-    });
-    const run_fuzz = b.addRunArtifact(fuzz_tests);
-    run_fuzz.setCwd(b.path("."));
+    // Dedicated fuzzing requires Zig 0.17.0: Zig 0.16.0's std test runner does
+    // not compile in `-ffuzz` mode (incompatible StackTrace types).
     const fuzz_step = b.step("fuzz", "Run fuzz targets (bound with --fuzz=N)");
-    fuzz_step.dependOn(&run_fuzz.step);
+    const zig_version = @import("builtin").zig_version;
+    if (zig_version.major == 0 and zig_version.minor < 17) {
+        const fail = b.addFail(
+            "zig build fuzz requires Zig 0.17.0 (Zig 0.16.0's std test runner does not compile in -ffuzz mode)",
+        );
+        fuzz_step.dependOn(&fail.step);
+    } else {
+        const fuzz_tests = b.addTest(.{
+            .root_module = test_module,
+            .use_llvm = true,
+        });
+        const run_fuzz = b.addRunArtifact(fuzz_tests);
+        run_fuzz.setCwd(b.path("."));
+        fuzz_step.dependOn(&run_fuzz.step);
+    }
 
     // Compile every example so they cannot rot while the API evolves.
     const examples_step = b.step("examples", "Compile all examples");
@@ -131,4 +145,11 @@ pub fn build(b: *std.Build) void {
         });
         examples_step.dependOn(&example_exe.step);
     }
+
+    // Compile the libraries, C ABI smoke test, benchmark and examples for the
+    // selected target without running anything. Used to check cross-compilation.
+    const check_step = b.step("check", "Compile all artifacts and examples for the target");
+    check_step.dependOn(b.getInstallStep());
+    check_step.dependOn(&c_test.step);
+    check_step.dependOn(examples_step);
 }

@@ -222,7 +222,7 @@ var traced = bsvz.script.thread.verifyScriptsTraced(.{
 }));
 defer traced.deinit(allocator);
 
-// Zig 0.17: stdout writing requires an Io instance and a buffer.
+// Zig 0.16+: stdout writing requires an Io instance and a buffer.
 var threaded = std.Io.Threaded.init(allocator, .{ .environ = .empty });
 defer threaded.deinit();
 
@@ -246,7 +246,8 @@ var raw = try allocator.alloc(u8, output.serializedLen());
 defer allocator.free(raw);
 _ = output.writeInto(raw);
 
-const parsed = try bsvz.transaction.Output.parse(allocator, raw);
+var parsed = try bsvz.transaction.Output.parse(allocator, raw);
+defer parsed.output.deinit(allocator);
 const hash_all = try bsvz.transaction.Output.hashAll(allocator, &[_]bsvz.transaction.Output{output});
 ```
 

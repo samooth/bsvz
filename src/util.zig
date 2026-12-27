@@ -23,7 +23,7 @@ pub fn randomBytes(buf: []u8) RandomError!void {
             }
         }
     } else if (builtin.os.tag == .windows) {
-        if (ProcessPrng(buf.ptr, buf.len) == 0) return error.RandomFailed;
+        if (!ProcessPrng(buf.ptr, buf.len).toBool()) return error.RandomFailed;
     } else {
         arc4random_buf(buf.ptr, buf.len);
     }

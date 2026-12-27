@@ -9,7 +9,7 @@ const pub = try priv.publicKey();
 const address = try bsvz.compat.address.encodeP2pkhFromPublicKey(
     allocator,
     .mainnet,
-    bsvz.crypto.PublicKey{ .bytes = pub.toCompressedSec1() },
+    pub,
 );
 defer allocator.free(address);
 ```

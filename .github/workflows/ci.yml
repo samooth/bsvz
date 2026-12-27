@@ -28,6 +28,23 @@ jobs:
       - name: Compile examples
         run: zig build examples --summary all
 
+  # Compile the libraries, the C ABI smoke test and every example for other
+  # platforms (binaries are not executed).
+  cross:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        zig: ["0.16.0", "0.17.0"]
+        target: [x86_64-windows, aarch64-macos]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ matrix.zig }}
+      - name: Compile for ${{ matrix.target }}
+        run: zig build check -Dtarget=${{ matrix.target }} --summary all
+
   # Bounded fuzzing of the parsers/interpreter (tests/fuzz.zig). The fuzz
   # artifact uses the LLVM backend: the self-hosted x86_64 backend emits no
   # sancov instrumentation and the fuzzer aborts with "pcs_len was zero".
