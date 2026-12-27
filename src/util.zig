@@ -33,26 +33,47 @@ extern "bcryptprimitives" fn ProcessPrng(pbData: [*]u8, cbData: usize) callconv(
 
 extern "c" fn arc4random_buf(buf: [*]u8, nbytes: usize) void;
 
+extern "kernel32" fn GetSystemTimeAsFileTime(lpSystemTimeAsFileTime: *std.os.windows.FILETIME) callconv(.winapi) void;
+
 /// Milliseconds since the Unix epoch.
 pub fn nowMilli() i64 {
-    var ts: std.c.timespec = .{ .sec = 0, .nsec = 0 };
-    if (builtin.os.tag == .linux) {
-        _ = std.os.linux.clock_gettime(.REALTIME, &ts);
+    if (comptime builtin.os.tag == .windows) {
+        var ft: std.os.windows.FILETIME = undefined;
+        GetSystemTimeAsFileTime(&ft);
+        const ticks = (@as(u64, ft.dwHighDateTime) << 32) | @as(u64, ft.dwLowDateTime);
+        // 100-ns intervals between 1601-01-01 and 1970-01-01.
+        const epoch_diff: u64 = 11644473600 * 10_000_000;
+        const unix_100ns = if (ticks > epoch_diff) ticks - epoch_diff else 0;
+        return @intCast(unix_100ns / 10_000);
     } else {
-        _ = std.c.clock_gettime(.REALTIME, &ts);
+        var ts: std.c.timespec = .{ .sec = 0, .nsec = 0 };
+        if (comptime builtin.os.tag == .linux) {
+            _ = std.os.linux.clock_gettime(.REALTIME, &ts);
+        } else {
+            _ = std.c.clock_gettime(.REALTIME, &ts);
+        }
+        return @as(i64, ts.sec) * 1000 + @divTrunc(@as(i64, ts.nsec), 1_000_000);
     }
-    return @as(i64, ts.sec) * 1000 + @divTrunc(@as(i64, ts.nsec), 1_000_000);
 }
 
 /// Seconds since the Unix epoch.
 pub fn nowSecs() u64 {
-    var ts: std.c.timespec = .{ .sec = 0, .nsec = 0 };
-    if (builtin.os.tag == .linux) {
-        _ = std.os.linux.clock_gettime(.REALTIME, &ts);
+    if (comptime builtin.os.tag == .windows) {
+        var ft: std.os.windows.FILETIME = undefined;
+        GetSystemTimeAsFileTime(&ft);
+        const ticks = (@as(u64, ft.dwHighDateTime) << 32) | @as(u64, ft.dwLowDateTime);
+        const epoch_diff: u64 = 11644473600 * 10_000_000;
+        const unix_100ns = if (ticks > epoch_diff) ticks - epoch_diff else 0;
+        return @intCast(unix_100ns / 10_000_000);
     } else {
-        _ = std.c.clock_gettime(.REALTIME, &ts);
+        var ts: std.c.timespec = .{ .sec = 0, .nsec = 0 };
+        if (comptime builtin.os.tag == .linux) {
+            _ = std.os.linux.clock_gettime(.REALTIME, &ts);
+        } else {
+            _ = std.c.clock_gettime(.REALTIME, &ts);
+        }
+        return @intCast(ts.sec);
     }
-    return @intCast(ts.sec);
 }
 
 test "nowSecs is plausible" {
