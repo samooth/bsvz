@@ -297,6 +297,7 @@ fn benchP2PKHSighash(allocator: std.mem.Allocator) void {
         fixture.locking,
         fixture.prev_satoshis,
         fixture.tx_signature.sighash_type,
+        true,
     ) catch unreachable;
 }
 
@@ -310,6 +311,7 @@ fn benchP2PKHSecpVerify(allocator: std.mem.Allocator) void {
         fixture.locking,
         fixture.prev_satoshis,
         fixture.tx_signature.sighash_type,
+        true,
     ) catch unreachable;
     const ok = bsvz.crypto.verifyDigest256Sec1(
         &fixture.pubkey_bytes,
@@ -329,6 +331,7 @@ fn benchP2PKHSecpVerifyParsed(allocator: std.mem.Allocator) void {
         fixture.locking,
         fixture.prev_satoshis,
         fixture.tx_signature.sighash_type,
+        true,
     ) catch unreachable;
     fixture.parsed_signature.verifyPrehashed(digest.bytes, fixture.parsed_public_key) catch unreachable;
 }

@@ -169,7 +169,7 @@ fn swapOutputs(tx: *Transaction, allocator: std.mem.Allocator, new_outputs: []Ou
 
 fn randomU64() !u64 {
     var buf: [8]u8 = undefined;
-    try util.randomBytes(&buf);
+    util.randomBytes(&buf);
     return std.mem.readInt(u64, &buf, .little);
 }
 

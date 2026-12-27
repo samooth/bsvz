@@ -25,7 +25,6 @@ const n_be: [32]u8 = .{
     0xbf, 0xd2, 0x5e, 0x8c, 0xd0, 0x36, 0x41, 0x41,
 };
 
-/// Errors from compact signature signing and recovery.
 pub const CompactError = error{
     InvalidCompactSignature,
     RxOutOfRange,
@@ -34,10 +33,8 @@ pub const CompactError = error{
     NTimesRInvalid,
 };
 
-/// Length of a compact signature: header + 32-byte R + 32-byte S.
 pub const compact_sig_len: usize = 65;
 
-/// Public key recovered from a compact signature, plus its compression flag.
 pub const RecoveredPubkey = struct {
     pubkey: secp256k1.PublicKey,
     is_compressed: bool,
@@ -178,7 +175,7 @@ test "compact sign and recover roundtrip (random keys)" {
     var rng_buf: [32]u8 = undefined;
     var c: u8 = 0;
     while (c < 16) : (c += 1) {
-        util.randomBytes(&rng_buf) catch continue;
+        util.randomBytes(&rng_buf);
         const digest = hash_mod.hash256(&rng_buf).bytes;
         const sk = secp256k1.PrivateKey.fromBytes(rng_buf) catch continue;
         const compressed = (c & 1) == 1;

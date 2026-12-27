@@ -1,6 +1,7 @@
 //! bsvz is a BSV foundation library for Zig.
 //! It provides canonical primitives for hashes, keys, script, transactions,
-//! SPV verification, and broadcasting.
+//! SPV verification, broadcasting, BRC-52 certificates, and the BRC-100
+//! ProtoWallet.
 
 /// Canonical primitives: hashes, encodings, elliptic curve and BIPs.
 pub const primitives = @import("primitives/lib.zig");
@@ -18,6 +19,8 @@ pub const broadcast = @import("broadcast/lib.zig");
 pub const compat = @import("compat/lib.zig");
 /// Peer messages: BRC-77 signed and BRC-78 encrypted payloads.
 pub const message = @import("message/lib.zig");
+pub const auth = @import("auth/lib.zig");
+pub const wallet = @import("wallet/lib.zig");
 
 test {
     @import("util.zig").refAllDeclsRecursive(@This());

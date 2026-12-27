@@ -1,12 +1,8 @@
-//! BIP143-style signature preimage: parsing plus field extractors.
-
 const crypto = @import("../crypto/lib.zig");
 const Script = @import("../script/script.zig").Script;
 const primitives = @import("../primitives/lib.zig");
 const OutPoint = @import("outpoint.zig").OutPoint;
 
-/// Parsed signature preimage. Borrows the raw bytes it was parsed from; the
-/// script code points into them, so `raw` must outlive this value.
 pub const Preimage = struct {
     raw: []const u8,
     version: i32,
@@ -20,9 +16,6 @@ pub const Preimage = struct {
     lock_time: u32,
     sighash_type: u32,
 
-    /// Parses a raw preimage, borrowing `raw` (nothing is copied or owned).
-    /// Fails with `EndOfStream` when truncated and `InvalidEncoding` on
-    /// trailing bytes.
     pub fn parse(raw: []const u8) !Preimage {
         if (raw.len < 4 + 32 + 32 + 36 + 1 + 8 + 4 + 32 + 4 + 4) return error.EndOfStream;
 
@@ -41,15 +34,13 @@ pub const Preimage = struct {
         const index = std.mem.readInt(u32, raw[cursor..][0..4], .little);
         cursor += 4;
 
-        const script_len = try primitives.varint.VarInt.parseCanonical(raw[cursor..]);
+        const script_len = try primitives.varint.VarInt.parse(raw[cursor..]);
         cursor += script_len.len;
-        const script_len_usize = std.math.cast(usize, script_len.value) orelse return error.EndOfStream;
-        const fixed_tail: usize = 8 + 4 + 32 + 4 + 4;
-        if (cursor > raw.len or script_len_usize > raw.len - cursor or
-            fixed_tail > raw.len - cursor - script_len_usize) return error.EndOfStream;
+        const script_n = std.math.cast(usize, script_len.value) orelse return error.EndOfStream;
+        if (raw.len < cursor + script_n + 8 + 4 + 32 + 4 + 4) return error.EndOfStream;
 
-        const script_code = Script.init(raw[cursor .. cursor + script_len_usize]);
-        cursor += script_len_usize;
+        const script_code = Script.init(raw[cursor .. cursor + script_n]);
+        cursor += script_n;
 
         const satoshis = std.mem.readInt(i64, raw[cursor..][0..8], .little);
         cursor += 8;
@@ -82,22 +73,18 @@ pub const Preimage = struct {
         };
     }
 
-    /// Hash of all previous outpoints (zero under ANYONECANPAY).
     pub fn hashPrevouts(self: Preimage) crypto.Hash256 {
         return self.hash_prevouts;
     }
 
-    /// Hash of all input sequences (zero for NONE/SINGLE/ANYONECANPAY).
     pub fn hashSequence(self: Preimage) crypto.Hash256 {
         return self.hash_sequence;
     }
 
-    /// Outpoint of the input being signed.
     pub fn previousOutpoint(self: Preimage) OutPoint {
         return self.outpoint;
     }
 
-    /// Serialized 36-byte outpoint: txid bytes followed by the index.
     pub fn outpointBytes(self: Preimage) [36]u8 {
         var out: [36]u8 = undefined;
         @memcpy(out[0..32], &self.outpoint.txid.bytes);
@@ -105,12 +92,10 @@ pub const Preimage = struct {
         return out;
     }
 
-    /// Hash of all outputs (scope dependent).
     pub fn hashOutputs(self: Preimage) crypto.Hash256 {
         return self.hash_outputs;
     }
 
-    /// Transaction lock time.
     pub fn lockTime(self: Preimage) u32 {
         return self.lock_time;
     }
@@ -118,27 +103,22 @@ pub const Preimage = struct {
 
 const std = @import("std");
 
-/// Extracts the prevouts hash from a raw preimage.
 pub fn extractHashPrevouts(raw: []const u8) !crypto.Hash256 {
     return (try Preimage.parse(raw)).hashPrevouts();
 }
 
-/// Extracts the signed outpoint from a raw preimage.
 pub fn extractOutpoint(raw: []const u8) !OutPoint {
     return (try Preimage.parse(raw)).previousOutpoint();
 }
 
-/// Extracts the 36-byte serialized outpoint from a raw preimage.
 pub fn extractOutpointBytes(raw: []const u8) ![36]u8 {
     return (try Preimage.parse(raw)).outpointBytes();
 }
 
-/// Extracts the outputs hash from a raw preimage.
 pub fn extractOutputHash(raw: []const u8) !crypto.Hash256 {
     return (try Preimage.parse(raw)).hashOutputs();
 }
 
-/// Extracts the lock time from a raw preimage.
 pub fn extractLocktime(raw: []const u8) !u32 {
     return (try Preimage.parse(raw)).lockTime();
 }

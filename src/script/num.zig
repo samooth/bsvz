@@ -1,8 +1,6 @@
-//! Script numbers with an i64 fast path and an arbitrary-precision fallback.
 const std = @import("std");
 const big = std.math.big.int;
 
-/// Errors from script number decoding and arithmetic.
 pub const Error = error{
     Overflow,
     InvalidEncoding,
@@ -10,18 +8,14 @@ pub const Error = error{
     OutOfMemory,
 };
 
-/// Script number: `small` fits in i64, `big` holds a managed big integer.
 pub const ScriptNum = union(enum) {
     small: i64,
     big: big.Managed,
 
-    /// Creates a value from an i64 without allocating.
     pub fn fromInt(value: i64) ScriptNum {
         return .{ .small = value };
     }
 
-    /// Creates a value from an integer of any width, allocating for big values;
-    /// caller must `deinit` the result.
     pub fn fromValue(allocator: std.mem.Allocator, value: anytype) !ScriptNum {
         const T = @TypeOf(value);
         switch (@typeInfo(T)) {
@@ -38,7 +32,6 @@ pub const ScriptNum = union(enum) {
         }
     }
 
-    /// Deep-copies the value into `allocator`; caller must `deinit` the copy.
     pub fn clone(self: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return switch (self.*) {
             .small => |value| .{ .small = value },
@@ -46,7 +39,6 @@ pub const ScriptNum = union(enum) {
         };
     }
 
-    /// Releases big-integer storage and resets the value to zero.
     pub fn deinit(self: *ScriptNum) void {
         switch (self.*) {
             .small => {},
@@ -55,24 +47,20 @@ pub const ScriptNum = union(enum) {
         self.* = .{ .small = 0 };
     }
 
-    /// Decodes a sign-magnitude script number; caller must `deinit` the result.
     pub fn decodeOwned(allocator: std.mem.Allocator, bytes: []const u8) Error!ScriptNum {
         return decodeInternal(allocator, bytes, false);
     }
 
-    /// Like `decodeOwned` but rejects non-minimal encodings.
     pub fn decodeMinimalOwned(allocator: std.mem.Allocator, bytes: []const u8) Error!ScriptNum {
         return decodeInternal(allocator, bytes, true);
     }
 
-    /// Encodes an integer to minimal script-number bytes; caller frees.
     pub fn encode(allocator: std.mem.Allocator, value: anytype) ![]u8 {
         var script_num = try fromValue(allocator, value);
         defer script_num.deinit();
         return script_num.encodeOwned(allocator);
     }
 
-    /// Encodes to minimal script-number bytes; caller frees.
     pub fn encodeOwned(self: *const ScriptNum, allocator: std.mem.Allocator) ![]u8 {
         const negative = self.isNegative();
         const magnitude = try self.magnitudeBytes(allocator);
@@ -94,14 +82,12 @@ pub const ScriptNum = union(enum) {
         return out;
     }
 
-    /// Encodes an integer into exactly `size` bytes; caller frees.
     pub fn num2bin(allocator: std.mem.Allocator, value: anytype, size: usize) ![]u8 {
         var script_num = try fromValue(allocator, value);
         defer script_num.deinit();
         return script_num.num2binOwned(allocator, size);
     }
 
-    /// Encodes into exactly `size` bytes (OP_NUM2BIN semantics); caller frees.
     pub fn num2binOwned(self: *const ScriptNum, allocator: std.mem.Allocator, size: usize) ![]u8 {
         if (size == 0) {
             if (self.isZero()) return allocator.alloc(u8, 0);
@@ -123,12 +109,10 @@ pub const ScriptNum = union(enum) {
         return out;
     }
 
-    /// Decodes script-number bytes (alias of `decodeOwned`); caller must `deinit`.
     pub fn bin2num(allocator: std.mem.Allocator, bytes: []const u8) Error!ScriptNum {
         return decodeOwned(allocator, bytes);
     }
 
-    /// Whether the value is zero.
     pub fn isZero(self: *const ScriptNum) bool {
         return switch (self.*) {
             .small => |value| value == 0,
@@ -136,7 +120,46 @@ pub const ScriptNum = union(enum) {
         };
     }
 
-    /// Whether the value is negative (negative zero counts as zero).
+    /// The length of the minimal encoding (bsv::bint::serialized_size): 0 for
+    /// zero, otherwise the magnitude's bits / 8 + 1.
+    pub fn serializedSize(self: *const ScriptNum) usize {
+        const bits: usize = switch (self.*) {
+            .small => |value| 64 - @clz(@abs(value)),
+            .big => |value| value.toConst().bitCountAbs(),
+        };
+        return if (bits == 0) 0 else bits / 8 + 1;
+    }
+
+    /// The magnitude's length in 64-bit words, as OpenSSL counts a BIGNUM.
+    fn wordLength(self: *const ScriptNum) usize {
+        const bits: usize = switch (self.*) {
+            .small => |value| 64 - @clz(@abs(value)),
+            .big => |value| value.toConst().bitCountAbs(),
+        };
+        return (bits + 63) / 64;
+    }
+
+    /// Whether OpenSSL's BN_mul, which the node's OP_MUL uses (big_int.cpp:226-236),
+    /// fails (SCRIPT_ERR_BIG_INT) for these operands. OpenSSL 3.x bn_mul_fixed_top
+    /// takes its Karatsuba path when both operands have at least
+    /// BN_MULL_SIZE_NORMAL (16) words and their word counts differ by at most one;
+    /// it then sizes its work at 8*j words (4*j when neither exceeds j), j the
+    /// largest power of two <= the longer count, and bn_expand_internal refuses
+    /// more than INT_MAX/(4*64) words. go-sdk models it the same way (number.go
+    /// bnMulFails).
+    pub fn bnMulFails(lhs: *const ScriptNum, rhs: *const ScriptNum) bool {
+        const bn_mull_size_normal = 16;
+        const bn_max_words = std.math.maxInt(i32) / (4 * 64);
+        const al = lhs.wordLength();
+        const bl = rhs.wordLength();
+        if (al < bn_mull_size_normal or bl < bn_mull_size_normal) return false;
+        if (al > bl + 1 or bl > al + 1) return false;
+        const longer = @max(al, bl);
+        const j = std.math.floorPowerOfTwo(usize, longer);
+        const need = if (al > j or bl > j) 8 * j else 4 * j;
+        return need > bn_max_words;
+    }
+
     pub fn isNegative(self: *const ScriptNum) bool {
         return switch (self.*) {
             .small => |value| value < 0,
@@ -144,7 +167,6 @@ pub const ScriptNum = union(enum) {
         };
     }
 
-    /// Compares two values across the small/big representations.
     pub fn order(lhs: *const ScriptNum, rhs: *const ScriptNum) std.math.Order {
         return switch (lhs.*) {
             .small => |left_value| switch (rhs.*) {
@@ -158,12 +180,10 @@ pub const ScriptNum = union(enum) {
         };
     }
 
-    /// Numeric equality.
     pub fn eql(lhs: *const ScriptNum, rhs: *const ScriptNum) bool {
         return order(lhs, rhs) == .eq;
     }
 
-    /// Converts to a non-negative stack index, rejecting negatives and overflow.
     pub fn toIndex(self: *const ScriptNum) Error!usize {
         return switch (self.*) {
             .small => |value| blk: {
@@ -177,7 +197,6 @@ pub const ScriptNum = union(enum) {
         };
     }
 
-    /// Returns the negation; caller must `deinit` the result.
     pub fn negate(self: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return switch (self.*) {
             .small => |value| blk: {
@@ -196,7 +215,6 @@ pub const ScriptNum = union(enum) {
         };
     }
 
-    /// Returns the absolute value; caller must `deinit` the result.
     pub fn abs(self: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return switch (self.*) {
             .small => |value| blk: {
@@ -215,132 +233,86 @@ pub const ScriptNum = union(enum) {
         };
     }
 
-    /// Returns `lhs + rhs`; caller must `deinit` the result.
     pub fn add(lhs: *const ScriptNum, rhs: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return smallBinaryOp(lhs, rhs, .add, allocator) orelse try bigBinaryOp(lhs, rhs, .add, allocator);
     }
 
-    /// Returns `lhs - rhs`; caller must `deinit` the result.
     pub fn sub(lhs: *const ScriptNum, rhs: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return smallBinaryOp(lhs, rhs, .sub, allocator) orelse try bigBinaryOp(lhs, rhs, .sub, allocator);
     }
 
-    /// Returns `lhs * rhs`; caller must `deinit` the result.
     pub fn mul(lhs: *const ScriptNum, rhs: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return smallBinaryOp(lhs, rhs, .mul, allocator) orelse try bigBinaryOp(lhs, rhs, .mul, allocator);
     }
 
-    /// Returns `lhs / rhs` truncated toward zero; caller must `deinit` the result.
     pub fn divTrunc(lhs: *const ScriptNum, rhs: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return smallBinaryOp(lhs, rhs, .div_trunc, allocator) orelse try bigBinaryOp(lhs, rhs, .div_trunc, allocator);
     }
 
-    /// Returns the truncated remainder of `lhs / rhs`; caller must `deinit`.
     pub fn mod(lhs: *const ScriptNum, rhs: *const ScriptNum, allocator: std.mem.Allocator) !ScriptNum {
         return smallBinaryOp(lhs, rhs, .mod_trunc, allocator) orelse try bigBinaryOp(lhs, rhs, .mod_trunc, allocator);
     }
 
-    /// OP_LSHIFTNUM: sign-preserving left shift. `shift` must be >= 0 (caller
-    /// checks). Result must serialize to at most `max_len` bytes.
-    pub fn shiftLeftNum(self: *const ScriptNum, shift: *const ScriptNum, allocator: std.mem.Allocator, max_len: usize) Error!ScriptNum {
-        return switch (self.*) {
-            .small => |value| blk: {
-                const shift_small = switch (shift.*) {
-                    .small => |shift_value| shift_value,
-                    // A big shift count applied to an i64 value: any non-zero
-                    // value overflows, zero stays zero.
-                    .big => {
-                        if (value == 0) break :blk .{ .small = 0 };
-                        return error.Overflow;
-                    },
-                };
-                if (shift_small < 0) return error.InvalidEncoding;
-
-                if (shift_small >= 64) {
-                    if (value != 0) return error.Overflow;
-                    break :blk .{ .small = 0 };
-                }
-                const shift_amount: u6 = @intCast(shift_small);
-                if (value < 0) {
-                    // Overflow iff value < minInt(i64) / 2^shift.
-                    if (shift_amount == 63) {
-                        if (value < -1) return error.Overflow;
-                    } else {
-                        const denominator = std.math.shl(i64, 1, shift_amount);
-                        if (value < @divTrunc(std.math.minInt(i64), denominator)) return error.Overflow;
-                    }
-                } else {
-                    const limit: i64 = std.math.shr(i64, std.math.maxInt(i64), shift_amount);
-                    if (value > limit) return error.Overflow;
-                }
-
-                const shifted = std.math.shl(i64, value, shift_amount);
-                if (shifted != 0 and encodedLenAbs(shifted) > max_len) return error.Overflow;
-                break :blk .{ .small = shifted };
-            },
-            .big => |value| blk: {
-                const shift_small: i64 = switch (shift.*) {
-                    .small => |shift_value| shift_value,
-                    .big => |shift_value| blk_big: {
-                        // Shift counts beyond a sane bound make the result
-                        // exceed any finite length cap.
-                        if (!shift_value.fits(i64)) return error.Overflow;
-                        const as_int = shift_value.toInt(i64) catch return error.Overflow;
-                        if (as_int >= (1 << 48)) return error.Overflow;
-                        break :blk_big as_int;
-                    },
-                };
-                if (shift_small < 0) return error.InvalidEncoding;
-                if (shift_small >= (1 << 48)) return error.Overflow;
-
-                // Pre-check: current serialized size + shift/8 bytes must fit.
-                const current_len = (value.bitCountAbs() + 7) / 8 + @intFromBool(!value.isPositive());
-                const shift_bytes: usize = @intCast(@divTrunc(shift_small, 8));
-                if (current_len + shift_bytes > max_len) return error.Overflow;
-
-                var out = try value.cloneWithDifferentAllocator(allocator);
-                errdefer out.deinit();
-                try shiftBigLeft(&out, @intCast(shift_small));
-                const out_len = scriptNumLenOfBig(&out);
-                if (out_len > max_len) return error.Overflow;
-                break :blk normalizeManaged(out);
-            },
-        };
+    /// `lhs << bits`, exact and sign-preserving, with no width limit of its
+    /// own (the caller enforces MaxScriptNumLength, see engine.zig's
+    /// OP_LSHIFTNUM handling). This is a magnitude shift that keeps the
+    /// sign, matching Zig's `big.int.Mutable.shiftLeft` and SV Node's
+    /// bignum path for OP_LSHIFTNUM: `bsv::bint::operator<<=` (big_int.cpp)
+    /// is OpenSSL `BN_lshift` on a sign-magnitude BIGNUM, and
+    /// `CScriptNum::operator<<=`'s bint branch (script_num.cpp) wraps it
+    /// with the MaxScriptNumLength checks: -1 << 7 == -128, not some
+    /// two's-complement wraparound.
+    pub fn shiftLeft(self: *const ScriptNum, bits: usize, allocator: std.mem.Allocator) !ScriptNum {
+        if (self.isZero() or bits == 0) return self.clone(allocator);
+        var value = try self.toManaged(allocator);
+        defer value.deinit();
+        var result = try big.Managed.init(allocator);
+        errdefer result.deinit();
+        try result.shiftLeft(&value, bits);
+        return normalizeManaged(result);
     }
 
-    /// OP_RSHIFTNUM: sign-preserving right shift, truncating toward zero
-    /// (-5 >> 1 == -2). `shift` must be >= 0 (caller checks).
-    pub fn shiftRightNum(self: *const ScriptNum, shift: *const ScriptNum, allocator: std.mem.Allocator) Error!ScriptNum {
-        return switch (self.*) {
-            .small => |value| blk: {
-                const shift_small = switch (shift.*) {
-                    .small => |shift_value| shift_value,
-                    .big => break :blk .{ .small = 0 },
-                };
-                if (shift_small < 0) return error.InvalidEncoding;
+    /// `lhs >> bits`, rounding toward zero (a magnitude shift that keeps
+    /// the sign): -5 >> 1 == -2, -1 >> n == 0 for any n >= 1. This matches
+    /// SV Node's bignum path for OP_RSHIFTNUM: `bsv::bint::operator>>=`
+    /// (big_int.cpp) is OpenSSL `BN_rshift` on a sign-magnitude BIGNUM, so
+    /// it shifts the magnitude only and leaves the sign untouched, i.e.
+    /// "Mathematical division by 2^bit_shift, rounding toward zero" (the
+    /// same comment `CScriptNum::operator>>=` uses for its int64 path in
+    /// script_num.cpp, which OP_RSHIFTNUM never actually reaches since the
+    /// interpreter always decodes both operands as bignums for that
+    /// opcode). go-sdk's `big.Int.Rsh` in operations.go `opcodeShiftNum`
+    /// instead performs a two's-complement arithmetic shift, rounding
+    /// toward negative infinity (-5 >> 1 == -3); that is a go-sdk bug being
+    /// fixed upstream in bsv-blockchain/go-sdk PR #370
+    /// (fix/rshiftnum-round-toward-zero). @bsv/sdk's Spend.ts already
+    /// rounds toward zero and agrees with SV Node here.
+    pub fn shiftRight(self: *const ScriptNum, bits: usize, allocator: std.mem.Allocator) !ScriptNum {
+        if (self.isZero() or bits == 0) return self.clone(allocator);
+        if (!self.isNegative()) {
+            var value = try self.toManaged(allocator);
+            defer value.deinit();
+            var result = try big.Managed.init(allocator);
+            errdefer result.deinit();
+            try result.shiftRight(&value, bits);
+            return normalizeManaged(result);
+        }
 
-                if (shift_small >= 64) break :blk .{ .small = 0 };
-                const shift_amount: u6 = @intCast(shift_small);
-
-                if (value >= 0) break :blk .{ .small = value >> shift_amount };
-                if (value == std.math.minInt(i64)) break :blk .{ .small = value >> shift_amount };
-                // Division semantics (truncate toward zero) for negatives.
-                break :blk .{ .small = -((-value) >> shift_amount) };
-            },
-            .big => |value| blk: {
-                const shift_small = switch (shift.*) {
-                    .small => |shift_value| shift_value,
-                    .big => break :blk .{ .small = 0 },
-                };
-                if (shift_small < 0) return error.InvalidEncoding;
-                if (shift_small >= (1 << 48)) break :blk .{ .small = 0 };
-
-                var out = try value.cloneWithDifferentAllocator(allocator);
-                errdefer out.deinit();
-                shiftBigRight(&out, @intCast(shift_small));
-                break :blk normalizeManaged(out);
-            },
-        };
+        // Negative: shift the magnitude only, then reapply the sign, so
+        // this rounds toward zero instead of following Zig's
+        // `big.int.Mutable.shiftRight`, which (like go-sdk) emulates a
+        // two's-complement arithmetic shift and rounds toward negative
+        // infinity.
+        var magnitude = try self.abs(allocator);
+        defer magnitude.deinit();
+        var value = try magnitude.toManaged(allocator);
+        defer value.deinit();
+        var result = try big.Managed.init(allocator);
+        errdefer result.deinit();
+        try result.shiftRight(&value, bits);
+        var shifted = try normalizeManaged(result);
+        defer shifted.deinit();
+        return shifted.negate(allocator);
     }
 
     fn decodeInternal(allocator: std.mem.Allocator, bytes: []const u8, require_minimal: bool) Error!ScriptNum {
@@ -493,14 +465,10 @@ pub const ScriptNum = union(enum) {
             },
             .div_trunc => blk: {
                 if (right == 0) return null;
-                // minInt / -1 overflows i64; fall back to the big-int path.
-                if (left == std.math.minInt(i64) and right == -1) return null;
                 break :blk .{ .small = @divTrunc(left, right) };
             },
             .mod_trunc => blk: {
                 if (right == 0) return null;
-                // minInt % -1 overflows i64; fall back to the big-int path.
-                if (left == std.math.minInt(i64) and right == -1) return null;
                 break :blk .{ .small = @rem(left, right) };
             },
         };
@@ -551,52 +519,6 @@ pub const ScriptNum = union(enum) {
         };
     }
 };
-
-/// Serialized length (sign-magnitude, minimal) of an i64 in bytes.
-fn encodedLenAbs(value: i64) usize {
-    const magnitude: u64 = @intCast(if (value < 0) -@as(i128, value) else @as(i128, value));
-    if (magnitude == 0) return 0;
-    const bits = 64 - @clz(magnitude);
-    var len = (bits + 7) / 8;
-    // Extra sign byte when the last magnitude byte would set the sign bit.
-    if (bits % 8 == 0) len += 1;
-    return len;
-}
-
-/// Serialized script-number length of a big.int value (magnitude bytes plus
-/// a possible sign byte).
-fn scriptNumLenOfBig(value: *const big.Managed) usize {
-    const abs_bits = value.bitCountAbs();
-    if (abs_bits == 0) return 0;
-    const len = (abs_bits + 7) / 8;
-    // When the magnitude exactly fills the last byte's high bit, the sign
-    // needs its own byte.
-    if (abs_bits % 8 == 0) return len + 1;
-    return len;
-}
-
-/// Left-shift a managed big int by `n` bits in place. std.math.big keeps
-/// sign-magnitude here (shiftLeft operates on limbs), which matches the
-/// node's BN_lshift semantics (sign preserved, magnitude scaled).
-fn shiftBigLeft(value: *big.Managed, n: usize) Error!void {
-    if (n == 0 or value.eqlZero()) return;
-    var shifted = try value.clone();
-    defer shifted.deinit();
-    try value.shiftLeft(&shifted, n);
-}
-
-/// Right-shift a managed big int by `n` bits in place, truncating toward
-/// zero (matches BN_rshift on the magnitude with the sign kept: -5 >> 1 = -2).
-fn shiftBigRight(value: *big.Managed, n: usize) void {
-    if (n == 0 or value.eqlZero()) return;
-    const negative = !value.isPositive();
-    value.abs();
-    var mutable = value.toMutable();
-    mutable.shiftRight(mutable.toConst(), n);
-    // magnitude shift can only shrink; same limb capacity suffices
-    value.setMetadata(mutable.positive, mutable.len);
-    if (negative) value.negate();
-}
 
 test "script num roundtrip for positive and negative values" {
     const allocator = std.testing.allocator;
@@ -809,21 +731,148 @@ test "script num mod matches representative go-sdk negative remainder vectors" {
     }
 }
 
-test "script num div and mod of minInt by -1 fall back to big-int path" {
+// SV Node's OP_RSHIFTNUM reference (script_num.cpp CScriptNum::operator>>=,
+// bint branch; big_int.cpp bsv::bint::operator>>= is OpenSSL BN_rshift on a
+// sign-magnitude BIGNUM) rounds a negative right shift toward zero, not
+// toward negative infinity the way go-sdk's big.Int.Rsh does. These cases
+// pin that: -5 >> 1 == -2 (not -3), -1 >> 1 == 0 (not -1), and the exact
+// case -6 >> 1 == -3, where both rules agree.
+test "script num shiftRight rounds negative results toward zero like SV Node, not floor like go-sdk" {
     const allocator = std.testing.allocator;
 
-    var min = ScriptNum.fromInt(std.math.minInt(i64));
-    defer min.deinit();
-    var minus_one = ScriptNum.fromInt(-1);
-    defer minus_one.deinit();
+    const Case = struct {
+        value: i64,
+        bits: usize,
+        expected: i64,
+    };
 
-    var quotient = try min.divTrunc(&minus_one, allocator);
-    defer quotient.deinit();
-    var expected_quotient = try ScriptNum.fromValue(allocator, @as(u64, 1) << 63);
-    defer expected_quotient.deinit();
-    try std.testing.expect(quotient.eql(&expected_quotient));
+    const cases = [_]Case{
+        .{ .value = -5, .bits = 1, .expected = -2 },
+        .{ .value = -1, .bits = 1, .expected = 0 },
+        .{ .value = -6, .bits = 1, .expected = -3 },
+        .{ .value = -256, .bits = 1, .expected = -128 },
+        .{ .value = -1, .bits = 200, .expected = 0 },
+        .{ .value = 5, .bits = 1, .expected = 2 },
+    };
 
-    var remainder = try min.mod(&minus_one, allocator);
-    defer remainder.deinit();
-    try std.testing.expect(remainder.isZero());
+    inline for (cases) |case| {
+        var value = ScriptNum.fromInt(case.value);
+        defer value.deinit();
+        var out = try value.shiftRight(case.bits, allocator);
+        defer out.deinit();
+        try std.testing.expect(out.eql(&ScriptNum.fromInt(case.expected)));
+    }
+}
+
+test "script num shiftRight on a large negative bignum rounds toward zero" {
+    const allocator = std.testing.allocator;
+
+    // -(2^70 + 5) >> 3: bits 0 and 2 sit below the shift, bit 70 does not,
+    // so the magnitude shift discards them cleanly and the sign carries
+    // through unchanged: -(2^70 + 5) >> 3 == -(2^67).
+    var value = try ScriptNum.fromValue(allocator, -(@as(i128, 1) << 70) - 5);
+    defer value.deinit();
+    var out = try value.shiftRight(3, allocator);
+    defer out.deinit();
+
+    var expected = try ScriptNum.fromValue(allocator, -(@as(i128, 1) << 67));
+    defer expected.deinit();
+    try std.testing.expect(out.eql(&expected));
+}
+
+test "script num shiftRight of INT64_MIN by 1 halves exactly" {
+    const allocator = std.testing.allocator;
+
+    // INT64_MIN == -2^63 is exactly divisible by every power of two, so the
+    // toward-zero and floor rules agree here; SV Node's int64 fast path
+    // special-cases this to avoid negating INT64_MIN (undefined in
+    // two's-complement arithmetic), but that path never actually runs for
+    // OP_RSHIFTNUM since the interpreter always decodes bignums for it, and
+    // the sign-magnitude bignum shift used here has no such hazard.
+    var value = ScriptNum.fromInt(std.math.minInt(i64));
+    defer value.deinit();
+    var out = try value.shiftRight(1, allocator);
+    defer out.deinit();
+
+    var expected = try ScriptNum.fromValue(allocator, @as(i128, std.math.minInt(i64)) / 2);
+    defer expected.deinit();
+    try std.testing.expect(out.eql(&expected));
+}
+
+test "script num shiftRight by 64 or more collapses to zero for either sign" {
+    const allocator = std.testing.allocator;
+
+    const Case = struct { value: i64, bits: usize };
+    const cases = [_]Case{
+        .{ .value = -12345, .bits = 64 },
+        .{ .value = -12345, .bits = 128 },
+        .{ .value = 12345, .bits = 64 },
+        .{ .value = std.math.minInt(i64), .bits = 64 },
+    };
+
+    inline for (cases) |case| {
+        var value = ScriptNum.fromInt(case.value);
+        defer value.deinit();
+        var out = try value.shiftRight(case.bits, allocator);
+        defer out.deinit();
+        try std.testing.expect(out.isZero());
+    }
+}
+
+// Left shift is exact and sign-preserving (a magnitude shift, not a
+// two's-complement one): -1 << 7 == -128, matching SV Node's bignum path
+// for OP_LSHIFTNUM (bsv::bint::operator<<= is OpenSSL BN_lshift on a
+// sign-magnitude BIGNUM). Both go-sdk and SV Node agree here; this pins
+// bsvz's own shiftLeft against a wraparound-style implementation.
+test "script num shiftLeft is exact and sign-preserving for negative values" {
+    const allocator = std.testing.allocator;
+
+    const Case = struct { value: i64, bits: usize, expected: i64 };
+    const cases = [_]Case{
+        .{ .value = -1, .bits = 7, .expected = -128 },
+        .{ .value = -1, .bits = 1, .expected = -2 },
+        .{ .value = -5, .bits = 3, .expected = -40 },
+    };
+
+    inline for (cases) |case| {
+        var value = ScriptNum.fromInt(case.value);
+        defer value.deinit();
+        var out = try value.shiftLeft(case.bits, allocator);
+        defer out.deinit();
+        try std.testing.expect(out.eql(&ScriptNum.fromInt(case.expected)));
+    }
+}
+
+test "bnMulFails matches OpenSSL BN_mul's working-size limit" {
+    const allocator = std.testing.allocator;
+    const words = 1_048_577; // 8 MiB + one word: j = 1,048,576, need = 8 * j.
+    var big_a = try big.Managed.init(allocator);
+    defer big_a.deinit();
+    try big_a.set(1);
+    try big_a.shiftLeft(&big_a, (words - 1) * 64);
+    var a: ScriptNum = .{ .big = big_a };
+    var big_b = try big.Managed.init(allocator);
+    defer big_b.deinit();
+    try big_b.set(1);
+    try big_b.shiftLeft(&big_b, (words - 2) * 64);
+    var b: ScriptNum = .{ .big = big_b };
+    try std.testing.expect(ScriptNum.bnMulFails(&a, &a));
+    try std.testing.expect(ScriptNum.bnMulFails(&a, &b));
+    const small = ScriptNum.fromInt(3);
+    try std.testing.expect(!ScriptNum.bnMulFails(&a, &small));
+
+    var big_c = try big.Managed.init(allocator);
+    defer big_c.deinit();
+    try big_c.set(1);
+    try big_c.shiftLeft(&big_c, (1_048_576 - 1) * 64); // exactly 2^20 words: need = 4 * j.
+    var c: ScriptNum = .{ .big = big_c };
+    try std.testing.expect(!ScriptNum.bnMulFails(&c, &c));
+}
+
+test "serializedSize is the minimal encoding length" {
+    try std.testing.expectEqual(@as(usize, 0), ScriptNum.fromInt(0).serializedSize());
+    try std.testing.expectEqual(@as(usize, 1), ScriptNum.fromInt(0x7f).serializedSize());
+    try std.testing.expectEqual(@as(usize, 2), ScriptNum.fromInt(0x80).serializedSize());
+    try std.testing.expectEqual(@as(usize, 2), ScriptNum.fromInt(-0xff).serializedSize());
+    try std.testing.expectEqual(@as(usize, 9), ScriptNum.fromInt(std.math.minInt(i64)).serializedSize());
 }

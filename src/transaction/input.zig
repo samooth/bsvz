@@ -13,6 +13,8 @@ pub const Input = struct {
     unlocking_script: Script,
     sequence: u32,
     source_output: ?Output = null,
+    /// Non-owning ancestry link hydrated by higher-level containers such as BEEF.
+    source_transaction: ?*const anyopaque = null,
 
     /// Input with a zero outpoint, empty script and sequence 0.
     pub fn empty() Input {
@@ -24,6 +26,7 @@ pub const Input = struct {
             .unlocking_script = Script.empty(),
             .sequence = 0,
             .source_output = null,
+            .source_transaction = null,
         };
     }
 
@@ -37,6 +40,7 @@ pub const Input = struct {
                 try source_output.clone(allocator)
             else
                 null,
+            .source_transaction = null,
         };
     }
 

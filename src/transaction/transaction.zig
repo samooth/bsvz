@@ -446,7 +446,16 @@ fn cloneScriptSlice(allocator: std.mem.Allocator, bytes: []const u8) !@import(".
 }
 
 /// Returns the source output attached to `input`, if any.
+pub fn sourceTransactionForInput(input: *const Input) ?*const Transaction {
+    const ptr = input.source_transaction orelse return null;
+    return @as(*const Transaction, @ptrCast(@alignCast(ptr)));
+}
+
 pub fn sourceOutputForInput(input: *const Input) ?Output {
+    if (sourceTransactionForInput(input)) |source_tx| {
+        const index = std.math.cast(usize, input.previous_outpoint.index) orelse return input.source_output;
+        if (index < source_tx.outputs.len) return source_tx.outputs[index];
+    }
     return input.source_output;
 }
 

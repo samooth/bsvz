@@ -1,6 +1,3 @@
-//! Script error set shared by the parser and the execution engine.
-
-/// Errors produced while parsing or executing a script.
 pub const ScriptError = error{
     Overflow,
     UnsupportedLockingScript,
@@ -33,6 +30,8 @@ pub const ScriptError = error{
     MinimalIf,
     DiscourageUpgradableNops,
     IllegalForkId,
+    /// SIGHASH_CHRONICLE in a signature where the spend is not under Chronicle rules.
+    IllegalChronicle,
     InvalidSigHashType,
     HighS,
     UnknownOpcode,
@@ -43,9 +42,8 @@ pub const ScriptError = error{
     NumberTooBig,
     NegativeLockTime,
     UnsatisfiedLockTime,
-    MissingTransactionContext,
-    DisabledOpcode,
-    InvalidNumberRange,
-    IllegalChronicle,
-    InvalidFlagCombination,
+    /// A flag combination the engine refuses: `utxo_after_chronicle` without
+    /// `utxo_after_genesis` (go-sdk thread.go: ErrInvalidFlags,
+    /// "UTXOAfterChronicle requires UTXOAfterGenesis").
+    InvalidFlags,
 };

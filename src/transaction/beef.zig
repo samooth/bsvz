@@ -1013,9 +1013,11 @@ fn hydrateInputs(beef: *Beef) !void {
         if (entry.value_ptr.transaction) |*tx| {
             const inputs = @constCast(tx.inputs);
             for (inputs) |*input| {
+                input.source_transaction = null;
                 const source_txid = primitives.chainhash.Hash{ .bytes = input.previous_outpoint.txid.bytes };
                 if (beef.transactions.getPtr(source_txid)) |source_entry| {
                     if (source_entry.transaction) |*source_tx| {
+                        input.source_transaction = @ptrCast(source_tx);
                         if (input.previous_outpoint.index < source_tx.outputs.len) {
                             if (input.source_output) |*source_output| source_output.deinit(beef.allocator);
                             input.source_output = try source_tx.outputs[input.previous_outpoint.index].clone(beef.allocator);

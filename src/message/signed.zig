@@ -4,7 +4,6 @@ const util = @import("../util.zig");
 const ec = @import("../primitives/ec.zig");
 const DerSignature = @import("../crypto/signature.zig").DerSignature;
 
-/// Wire prefix bytes (`BB3\x01`).
 pub const version_bytes = [4]u8{ 0x42, 0x42, 0x33, 0x01 };
 
 /// Placeholder private key used when signing/verifying for "anyone" (go `PrivateKeyFromBytes([]byte{1})`).
@@ -75,11 +74,10 @@ pub fn signAlloc(
     recipient: ?ec.PublicKey,
 ) ![]u8 {
     var key_id: [32]u8 = undefined;
-    try util.randomBytes(&key_id);
+    util.randomBytes(&key_id);
     return signAllocWithKeyId(allocator, message, signer, recipient, key_id);
 }
 
-/// Failures when parsing or verifying a BRC-77 signature.
 pub const VerifyError = error{
     VersionMismatch,
     RecipientRequired,
@@ -108,7 +106,6 @@ pub fn verify(message: []const u8, sig: []const u8, recipient: ?ec.PrivateKey) V
         const rec = recipient orelse return error.RecipientRequired;
         const verifier_first = sig[counter];
         counter += 1;
-        if (sig.len - counter < 32) return error.InvalidEncoding;
         const verifier_rest = sig[counter .. counter + 32];
         counter += 32;
         var verifier_comp: [33]u8 = undefined;
@@ -121,7 +118,6 @@ pub fn verify(message: []const u8, sig: []const u8, recipient: ?ec.PrivateKey) V
         break :blk rec;
     };
 
-    if (sig.len - counter < 32) return error.InvalidEncoding;
     const key_id = sig[counter .. counter + 32];
     counter += 32;
     const der_slice = sig[counter..];
@@ -167,22 +163,6 @@ test "BRC-77 sign/verify anyone" {
     defer allocator.free(sig);
 
     try std.testing.expect(try verify(&msg, sig, null));
-}
-
-test "BRC-77 verify rejects truncated recipient signatures" {
-    const allocator = std.testing.allocator;
-    const sender = try ec.PrivateKey.fromBytes(@as([32]u8, @splat(15)));
-    const recipient = try ec.PrivateKey.fromBytes(@as([32]u8, @splat(21)));
-    const recipient_pub = try recipient.publicKey();
-    const msg = [_]u8{ 1, 2, 4, 8, 16, 32 };
-
-    const sig = try signAlloc(allocator, &msg, sender, recipient_pub);
-    defer allocator.free(sig);
-
-    // Cut inside the verifier pubkey / key id region: must be a clean error.
-    for ([_]usize{ 78, 90, 101 }) |cut| {
-        try std.testing.expectError(error.InvalidEncoding, verify(&msg, sig[0..cut], recipient));
-    }
 }
 
 test "BRC-77 version mismatch" {

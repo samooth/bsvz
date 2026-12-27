@@ -1,7 +1,5 @@
-//! Script opcode enum and raw-byte conversions.
 const std = @import("std");
 
-/// Script opcode byte; unknown bytes are preserved through the non-exhaustive enum.
 pub const Opcode = enum(u8) {
     OP_0 = 0x00,
     OP_PUSHDATA1 = 0x4c,
@@ -76,7 +74,9 @@ pub const Opcode = enum(u8) {
 
     OP_1ADD = 0x8b,
     OP_1SUB = 0x8c,
+    /// Disabled before Chronicle; re-enabled by it (see `ExecutionFlags.utxo_after_chronicle`).
     OP_2MUL = 0x8d,
+    /// Disabled before Chronicle; re-enabled by it (see `ExecutionFlags.utxo_after_chronicle`).
     OP_2DIV = 0x8e,
     OP_NEGATE = 0x8f,
     OP_ABS = 0x90,
@@ -116,6 +116,8 @@ pub const Opcode = enum(u8) {
     OP_NOP1 = 0xb0,
     OP_CHECKLOCKTIMEVERIFY = 0xb1,
     OP_CHECKSEQUENCEVERIFY = 0xb2,
+    // 0xb3..0xb7 were OP_NOP4..OP_NOP8 before Chronicle; the node names them
+    // OP_SUBSTR .. OP_RSHIFTNUM (they act as NOPs on a pre-Chronicle coin).
     OP_SUBSTR = 0xb3,
     OP_LEFT = 0xb4,
     OP_RIGHT = 0xb5,
@@ -126,30 +128,18 @@ pub const Opcode = enum(u8) {
 
     _,
 
-    /// Legacy aliases for the Chronicle-era renames (kept so existing callers compile).
-    /// Note: these are alias decls, not distinct enum variants; `@tagName` yields the new names.
-    pub const OP_NOP4 = Opcode.OP_SUBSTR;
-    pub const OP_NOP5 = Opcode.OP_LEFT;
-    pub const OP_NOP6 = Opcode.OP_RIGHT;
-    pub const OP_NOP7 = Opcode.OP_LSHIFTNUM;
-    pub const OP_NOP8 = Opcode.OP_RSHIFTNUM;
-
-    /// Maps a raw byte to an opcode, keeping unmapped bytes as-is.
     pub fn fromByte(byte: u8) Opcode {
         return @enumFromInt(byte);
     }
 
-    /// Raw byte for this opcode.
     pub fn toByte(self: Opcode) u8 {
         return @intFromEnum(self);
     }
 
-    /// Whether this is OP_0, OP_1NEGATE or OP_1..OP_16.
     pub fn isSmallInteger(self: Opcode) bool {
         return self == .OP_0 or self == .OP_1NEGATE or (self.toByte() >= @intFromEnum(Opcode.OP_1) and self.toByte() <= @intFromEnum(Opcode.OP_16));
     }
 
-    /// Numeric value of a small-integer opcode, or null for other opcodes.
     pub fn smallIntegerValue(self: Opcode) ?i64 {
         return switch (self) {
             .OP_0 => 0,
@@ -159,7 +149,6 @@ pub const Opcode = enum(u8) {
         };
     }
 
-    /// Canonical mnemonic, `OP_UNKNOWN` for unmapped bytes.
     pub fn name(self: Opcode) []const u8 {
         return switch (self) {
             .OP_0 => "OP_0",
@@ -284,40 +273,4 @@ test "small integer opcodes decode correctly" {
     try std.testing.expectEqual(@as(?i64, 1), Opcode.OP_1.smallIntegerValue());
     try std.testing.expectEqual(@as(?i64, 16), Opcode.OP_16.smallIntegerValue());
     try std.testing.expectEqual(@as(?i64, null), Opcode.OP_DUP.smallIntegerValue());
-}
-
-test "Chronicle-era opcodes have correct byte values and round-trip" {
-    try std.testing.expectEqual(@as(u8, 0xb3), Opcode.OP_SUBSTR.toByte());
-    try std.testing.expectEqual(@as(u8, 0xb4), Opcode.OP_LEFT.toByte());
-    try std.testing.expectEqual(@as(u8, 0xb5), Opcode.OP_RIGHT.toByte());
-    try std.testing.expectEqual(@as(u8, 0xb6), Opcode.OP_LSHIFTNUM.toByte());
-    try std.testing.expectEqual(@as(u8, 0xb7), Opcode.OP_RSHIFTNUM.toByte());
-    try std.testing.expectEqual(@as(u8, 0x8d), Opcode.OP_2MUL.toByte());
-    try std.testing.expectEqual(@as(u8, 0x8e), Opcode.OP_2DIV.toByte());
-    try std.testing.expectEqual(@as(u8, 0x83), Opcode.OP_INVERT.toByte());
-    try std.testing.expectEqual(@as(u8, 0x95), Opcode.OP_MUL.toByte());
-    try std.testing.expectEqual(@as(u8, 0x98), Opcode.OP_LSHIFT.toByte());
-    try std.testing.expectEqual(@as(u8, 0x99), Opcode.OP_RSHIFT.toByte());
-
-    try std.testing.expectEqual(Opcode.OP_LSHIFTNUM, Opcode.fromByte(0xb6));
-    try std.testing.expectEqual(Opcode.OP_RSHIFTNUM, Opcode.fromByte(0xb7));
-    try std.testing.expectEqual(Opcode.OP_SUBSTR, Opcode.fromByte(0xb3));
-    try std.testing.expectEqual(Opcode.OP_2MUL, Opcode.fromByte(0x8d));
-    try std.testing.expectEqual(Opcode.OP_2DIV, Opcode.fromByte(0x8e));
-
-    try std.testing.expectEqualStrings("OP_LSHIFTNUM", @tagName(Opcode.OP_LSHIFTNUM));
-    try std.testing.expectEqualStrings("OP_LSHIFTNUM", Opcode.OP_LSHIFTNUM.name());
-    try std.testing.expectEqualStrings("OP_RSHIFTNUM", Opcode.OP_RSHIFTNUM.name());
-    try std.testing.expectEqualStrings("OP_SUBSTR", Opcode.OP_SUBSTR.name());
-    try std.testing.expectEqualStrings("OP_LEFT", Opcode.OP_LEFT.name());
-    try std.testing.expectEqualStrings("OP_RIGHT", Opcode.OP_RIGHT.name());
-    try std.testing.expectEqualStrings("OP_2MUL", Opcode.OP_2MUL.name());
-    try std.testing.expectEqualStrings("OP_2DIV", Opcode.OP_2DIV.name());
-
-    // Legacy aliases point at the renamed variants.
-    try std.testing.expectEqual(Opcode.OP_LSHIFTNUM, Opcode.OP_NOP7);
-    try std.testing.expectEqual(Opcode.OP_RSHIFTNUM, Opcode.OP_NOP8);
-    try std.testing.expectEqual(Opcode.OP_SUBSTR, Opcode.OP_NOP4);
-    try std.testing.expectEqual(Opcode.OP_LEFT, Opcode.OP_NOP5);
-    try std.testing.expectEqual(Opcode.OP_RIGHT, Opcode.OP_NOP6);
 }

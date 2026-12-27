@@ -26,7 +26,7 @@ fn hmacEqual32(a: []const u8, b: *const [32]u8) bool {
 fn randomPrivateKey() Error!secp.PrivateKey {
     var buf: [32]u8 = undefined;
     for (0..256) |_| {
-        try util.randomBytes(&buf);
+        util.randomBytes(&buf);
         if (secp.PrivateKey.fromBytes(buf)) |k| return k else |_| {}
     }
     return error.KeyGenFailed;
@@ -183,7 +183,7 @@ pub fn bitcoreEncryptRandomIvAlloc(
     from_priv: ?secp.PrivateKey,
 ) Error![]u8 {
     var iv: [16]u8 = undefined;
-    try util.randomBytes(&iv);
+    util.randomBytes(&iv);
     return bitcoreEncryptAlloc(allocator, message, to_pub, from_priv, iv);
 }
 

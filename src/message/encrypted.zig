@@ -4,7 +4,6 @@ const util = @import("../util.zig");
 const ec = @import("../primitives/ec.zig");
 const symmetric = @import("../primitives/symmetric.zig");
 
-/// Wire prefix as a hex string (see `version_bytes`).
 pub const version_hex = "42421033";
 /// Wire prefix bytes (hex `42421033`).
 pub const version_bytes = [4]u8{ 0x42, 0x42, 0x10, 0x33 };
@@ -34,8 +33,8 @@ pub fn encryptAllocWithKeyId(
     const shared = try signing_priv.deriveSharedSecret(recipient_pub);
     const comp = shared.toCompressedSec1();
 
-    const sk1 = try symmetric.SymmetricKey.newFromBytes(comp[1..]);
-    const sk2 = try symmetric.SymmetricKey.newFromBytes(&sk1.toBytes());
+    const sk1 = symmetric.SymmetricKey.newFromBytes(comp[1..]);
+    const sk2 = symmetric.SymmetricKey.newFromBytes(&sk1.toBytes());
 
     const ciphertext = try sk2.encrypt(allocator, message);
     defer allocator.free(ciphertext);
@@ -61,11 +60,10 @@ pub fn encryptAlloc(
     recipient: ec.PublicKey,
 ) ![]u8 {
     var key_id: [32]u8 = undefined;
-    try util.randomBytes(&key_id);
+    util.randomBytes(&key_id);
     return encryptAllocWithKeyId(allocator, message, sender, recipient, key_id);
 }
 
-/// Failures when parsing or decrypting a BRC-78 message.
 pub const DecryptError = error{
     MessageTooShort,
     VersionMismatch,
@@ -107,8 +105,8 @@ pub fn decryptAlloc(allocator: std.mem.Allocator, message: []const u8, recipient
     const shared = try signing_pub.deriveSharedSecret(recipient_child_priv);
     const comp = shared.toCompressedSec1();
 
-    const sk1 = symmetric.SymmetricKey.newFromBytes(comp[1..]) catch return error.InvalidCiphertext;
-    const sk2 = symmetric.SymmetricKey.newFromBytes(&sk1.toBytes()) catch return error.InvalidCiphertext;
+    const sk1 = symmetric.SymmetricKey.newFromBytes(comp[1..]);
+    const sk2 = symmetric.SymmetricKey.newFromBytes(&sk1.toBytes());
 
     return sk2.decrypt(allocator, encrypted) catch error.InvalidCiphertext;
 }

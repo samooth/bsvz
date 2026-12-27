@@ -96,10 +96,7 @@ export fn bsvz_hash160(data_ptr: [*c]const u8, data_len: usize, out_hash: [*c]u8
 export fn bsvz_mnemonic_generate(entropy_bits: c_int, out_buf: [*c]u8, out_capacity: usize, out_len: [*c]usize) c_int {
     if (entropy_bits < 0) return ERR_INVALID_INPUT;
     const bits: usize = @intCast(entropy_bits);
-    const entropy = bip39.newEntropy(alloc, bits) catch |err| return switch (err) {
-        error.RandomFailed => ERR_INTERNAL,
-        else => ERR_INVALID_INPUT,
-    };
+    const entropy = bip39.newEntropy(alloc, bits) catch return ERR_INVALID_INPUT;
     defer alloc.free(entropy);
     const mnemonic = bip39.newMnemonic(alloc, entropy) catch return ERR_CRYPTO;
     defer alloc.free(mnemonic);

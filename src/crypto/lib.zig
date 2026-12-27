@@ -33,6 +33,10 @@ pub const AffineBytes32 = secp256k1.AffineBytes32;
 pub const verifyDigest256Sec1 = secp256k1.verifyDigest256Sec1;
 /// Verify a lenient DER signature over a 32-byte digest.
 pub const verifyDigest256RelaxedSec1 = secp256k1.verifyDigest256RelaxedSec1;
+/// Lax DER signature (the node's parser).
+pub const LaxDerSignature = secp256k1.LaxDerSignature;
+/// Lax DER parser used by the node's signature rules.
+pub const parseDerLax = secp256k1.parseDerLax;
 /// DER-encoded ECDSA signature.
 pub const DerSignature = signature.DerSignature;
 /// DER signature plus a sighash byte.

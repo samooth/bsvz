@@ -27,19 +27,4 @@ Run:
 zig build test
 ```
 
-Optional external-corpus visibility is printed during the test run. The
-filtered Go corpus lane executes all dynamic rows; remaining skips are meta
-rows only.
-
-To require the corpus (and fail instead of skipping), set
-`BSVZ_REQUIRE_EXTERNAL_CORPORA=1` and place a go-sdk checkout at
-`../go-sdk` (pinned revision: `9af7ce7`):
-
-```bash
-BSVZ_REQUIRE_EXTERNAL_CORPORA=1 zig build test
-```
-
-A few rows intentionally expect a different error than go-sdk reports at that
-revision (e.g. `ILLEGAL_CHRONICLE` vs `SIG_HASHTYPE`, `PUSH_SIZE` vs
-`NUMBER_SIZE`); each override is documented next to its row in the test
-harness.
+The test run prints two summaries. The script corpus (go-sdk v1.7.11, read from `../go-sdk`) runs every executable row once, and each must give the node's verdict and error class; only comment rows are not run. The node vectors run every case in `tests/data/node_cases.json` under each of its node words, and each must give the verdict and error class bitcoin-sv recorded in `tests/data/node_vectors.json`; the root README says how to regenerate them.

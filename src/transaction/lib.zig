@@ -33,6 +33,8 @@ pub const newBeefFromBytes = beef.newBeefFromBytes;
 pub const newTransactionFromBeef = beef.newTransactionFromBeef;
 /// Hex variant of `newTransactionFromBeef`.
 pub const newTransactionFromBeefHex = beef.newTransactionFromBeefHex;
+/// Returns the source transaction attached to an input, if any.
+pub const sourceTransactionForInput = @import("transaction.zig").sourceTransactionForInput;
 /// Returns the source output attached to an input, if any.
 pub const sourceOutputForInput = @import("transaction.zig").sourceOutputForInput;
 /// Fee totals, effective fee and change distribution helpers.
@@ -41,6 +43,8 @@ pub const fees = @import("fees.zig");
 pub const Preimage = @import("preimage.zig").Preimage;
 /// Sats-per-kilobyte fee model.
 pub const fee_model = @import("fee_model/lib.zig");
+/// The node's transaction rules outside scripts (finality, maturity, amounts, structure).
+pub const rules = @import("rules.zig");
 
 /// Signature hash digests and preimage formatting.
 pub const sighash = @import("sighash.zig");

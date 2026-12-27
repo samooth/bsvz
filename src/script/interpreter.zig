@@ -19,6 +19,9 @@ pub const VerificationOutcome = thread.VerificationOutcome;
 pub const VerificationResult = thread.VerificationResult;
 /// Verification result together with its execution trace.
 pub const TracedVerificationResult = thread.TracedVerificationResult;
+pub const ExecutionContext = thread.ExecutionContext;
+pub const ExecutionFlags = thread.ExecutionFlags;
+pub const ActivationHeights = thread.ActivationHeights;
 
 /// Inputs for verifying a spend against a locking script.
 pub const P2pkhSpendContext = struct {
@@ -28,7 +31,16 @@ pub const P2pkhSpendContext = struct {
     previous_satoshis: i64,
     unlocking_script: Script,
     locking_script: Script,
-    enable_legacy_p2sh: bool = false,
+    /// The node's flag word for this input; use `ExecutionFlags.fromNodeWord`
+    /// or `ActivationHeights.blockValidationFlags` to set it. The default is
+    /// the mainnet word for a post-Chronicle coin (0x3d462f).
+    flags: ExecutionFlags = .{},
+
+    fn executionContext(ctx: P2pkhSpendContext) ExecutionContext {
+        var result = ExecutionContext.forSpend(ctx.allocator, ctx.tx, ctx.input_index, ctx.previous_satoshis);
+        result.flags = ctx.flags;
+        return result;
+    }
 };
 
 /// Inputs for verifying a spend against a previous output.
@@ -38,7 +50,16 @@ pub const PrevoutSpendContext = struct {
     input_index: usize,
     previous_output: Output,
     unlocking_script: Script,
-    enable_legacy_p2sh: bool = false,
+    /// The node's flag word for this input; use `ExecutionFlags.fromNodeWord`
+    /// or `ActivationHeights.blockValidationFlags` to set it. The default is
+    /// the mainnet word for a post-Chronicle coin (0x3d462f).
+    flags: ExecutionFlags = .{},
+
+    fn executionContext(ctx: PrevoutSpendContext) ExecutionContext {
+        var result = ExecutionContext.forPrevoutSpend(ctx.allocator, ctx.tx, ctx.input_index, ctx.previous_output);
+        result.flags = ctx.flags;
+        return result;
+    }
 };
 
 /// Returns true when the scripts verify; script errors propagate.
@@ -50,79 +71,64 @@ pub fn verify(ctx: P2pkhSpendContext) Error!bool {
 
 /// Verifies and collapses the result to a compact outcome.
 pub fn verifyOutcome(ctx: P2pkhSpendContext) VerificationOutcome {
-    return thread.verifyExecutableScriptsWithLegacyP2SHOutcome(
-        .forSpend(ctx.allocator, ctx.tx, ctx.input_index, ctx.previous_satoshis),
+    return thread.verifyScriptsOutcome(
+        ctx.executionContext(),
         ctx.unlocking_script,
         ctx.locking_script,
-        ctx.enable_legacy_p2sh,
     );
 }
 
 /// Verifies and returns the full result with final state; caller deinits.
 pub fn verifyDetailed(ctx: P2pkhSpendContext) VerificationResult {
-    return thread.verifyExecutableScriptsWithLegacyP2SHDetailed(
-        .forSpend(ctx.allocator, ctx.tx, ctx.input_index, ctx.previous_satoshis),
+    return thread.verifyScriptsDetailed(
+        ctx.executionContext(),
         ctx.unlocking_script,
         ctx.locking_script,
-        ctx.enable_legacy_p2sh,
     );
 }
 
 /// Like `verifyDetailed` but also records an execution trace.
 pub fn verifyTraced(ctx: P2pkhSpendContext) TracedVerificationResult {
-    return thread.verifyExecutableScriptsWithLegacyP2SHTraced(
-        .forSpend(ctx.allocator, ctx.tx, ctx.input_index, ctx.previous_satoshis),
+    return thread.verifyScriptsTraced(
+        ctx.executionContext(),
         ctx.unlocking_script,
         ctx.locking_script,
-        ctx.enable_legacy_p2sh,
     );
 }
 
 /// Returns true when the spend verifies against the previous output.
 pub fn verifyPrevout(ctx: PrevoutSpendContext) Error!bool {
-    return thread.verifyPrevoutSpendWithLegacyP2SH(
-        ctx.allocator,
-        ctx.tx,
-        ctx.input_index,
-        ctx.previous_output,
+    return thread.verifyScripts(
+        ctx.executionContext(),
         ctx.unlocking_script,
-        ctx.enable_legacy_p2sh,
+        ctx.previous_output.locking_script,
     );
 }
 
 /// Verifies against the previous output and returns a compact outcome.
 pub fn verifyPrevoutOutcome(ctx: PrevoutSpendContext) VerificationOutcome {
-    return thread.verifyPrevoutSpendWithLegacyP2SHOutcome(
-        ctx.allocator,
-        ctx.tx,
-        ctx.input_index,
-        ctx.previous_output,
+    return thread.verifyScriptsOutcome(
+        ctx.executionContext(),
         ctx.unlocking_script,
-        ctx.enable_legacy_p2sh,
+        ctx.previous_output.locking_script,
     );
 }
 
 /// Verifies against the previous output and returns the full result.
 pub fn verifyPrevoutDetailed(ctx: PrevoutSpendContext) VerificationResult {
-    return thread.verifyPrevoutSpendWithLegacyP2SHDetailed(
-        ctx.allocator,
-        ctx.tx,
-        ctx.input_index,
-        ctx.previous_output,
+    return thread.verifyScriptsDetailed(
+        ctx.executionContext(),
         ctx.unlocking_script,
-        ctx.enable_legacy_p2sh,
+        ctx.previous_output.locking_script,
     );
 }
 
 /// Like `verifyPrevoutDetailed` but also records an execution trace.
 pub fn verifyPrevoutTraced(ctx: PrevoutSpendContext) TracedVerificationResult {
-    return thread.verifyPrevoutSpendWithLegacyP2SHTraced(
-        ctx.allocator,
-        ctx.tx,
-        ctx.input_index,
-        ctx.previous_output,
+    return thread.verifyScriptsTraced(
+        ctx.executionContext(),
         ctx.unlocking_script,
-        ctx.enable_legacy_p2sh,
+        ctx.previous_output.locking_script,
     );
 }
 
@@ -327,6 +333,6 @@ test "interpreter verifyPrevout can explicitly execute legacy P2SH redeem script
         .input_index = 0,
         .previous_output = prevout,
         .unlocking_script = Script.init(&unlocking_script_bytes),
-        .enable_legacy_p2sh = true,
+        .flags = try ExecutionFlags.fromNodeWord(ExecutionFlags.Bit.p2sh),
     })));
 }

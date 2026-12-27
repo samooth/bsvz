@@ -3,87 +3,42 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-/// Failure to read cryptographically secure random bytes from the OS.
-pub const RandomError = error{RandomFailed};
-
-/// Fill `buf` with cryptographically secure random bytes.
+/// Fill `buf` with cryptographically secure random bytes from the OS.
 ///
-/// Returns `error.RandomFailed` when the OS CSPRNG cannot be read; callers
-/// must not continue with a partially filled buffer.
-pub fn randomBytes(buf: []u8) RandomError!void {
-    if (buf.len == 0) return;
-    if (builtin.os.tag == .linux) {
-        var filled: usize = 0;
-        while (filled < buf.len) {
-            const rc = std.os.linux.getrandom(buf[filled..].ptr, buf.len - filled, 0);
-            switch (std.os.linux.errno(rc)) {
-                .SUCCESS => filled += rc,
-                .INTR => continue,
-                else => return error.RandomFailed,
-            }
-        }
-    } else if (builtin.os.tag == .windows) {
-        if (!ProcessPrng(buf.ptr, buf.len).toBool()) return error.RandomFailed;
-    } else {
-        arc4random_buf(buf.ptr, buf.len);
-    }
+/// Uses the `randomSecure` implementation of `std.Io.Threaded` (getrandom on
+/// Linux with EINTR retry and errno checking, `random_get` on WASI without
+/// libc, the CNG device on Windows, arc4random_buf where libc provides it).
+/// Only the entropy path of the global single-threaded instance is used; it
+/// needs no initialization and spawns nothing. Panics if the OS cannot
+/// supply entropy: there is no safe fallback for key material.
+pub fn randomBytes(buf: []u8) void {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    io.randomSecure(buf) catch |err| std.debug.panic("bsvz: OS entropy unavailable: {s}", .{@errorName(err)});
 }
 
-extern "bcryptprimitives" fn ProcessPrng(pbData: [*]u8, cbData: usize) callconv(.winapi) std.os.windows.BOOL;
+/// Milliseconds since 1970-01-01T00:00:00Z from the OS real-time clock (`std.Io.Clock.real` of
+/// the same global single-threaded instance as `randomBytes`).
+pub fn unixMilliseconds() i64 {
+    const io = std.Io.Threaded.global_single_threaded.io();
+    return std.Io.Clock.real.now(io).toMilliseconds();
+}
 
-extern "c" fn arc4random_buf(buf: [*]u8, nbytes: usize) void;
-
-extern "kernel32" fn GetSystemTimeAsFileTime(lpSystemTimeAsFileTime: *std.os.windows.FILETIME) callconv(.winapi) void;
-
-/// Milliseconds since the Unix epoch.
+/// Milliseconds since the Unix epoch (alias of `unixMilliseconds`).
 pub fn nowMilli() i64 {
-    if (comptime builtin.os.tag == .windows) {
-        var ft: std.os.windows.FILETIME = undefined;
-        GetSystemTimeAsFileTime(&ft);
-        const ticks = (@as(u64, ft.dwHighDateTime) << 32) | @as(u64, ft.dwLowDateTime);
-        // 100-ns intervals between 1601-01-01 and 1970-01-01.
-        const epoch_diff: u64 = 11644473600 * 10_000_000;
-        const unix_100ns = if (ticks > epoch_diff) ticks - epoch_diff else 0;
-        return @intCast(unix_100ns / 10_000);
-    } else {
-        var ts: std.c.timespec = .{ .sec = 0, .nsec = 0 };
-        if (comptime builtin.os.tag == .linux) {
-            _ = std.os.linux.clock_gettime(.REALTIME, &ts);
-        } else {
-            _ = std.c.clock_gettime(.REALTIME, &ts);
-        }
-        return @as(i64, ts.sec) * 1000 + @divTrunc(@as(i64, ts.nsec), 1_000_000);
-    }
+    return unixMilliseconds();
 }
 
 /// Seconds since the Unix epoch.
 pub fn nowSecs() u64 {
-    if (comptime builtin.os.tag == .windows) {
-        var ft: std.os.windows.FILETIME = undefined;
-        GetSystemTimeAsFileTime(&ft);
-        const ticks = (@as(u64, ft.dwHighDateTime) << 32) | @as(u64, ft.dwLowDateTime);
-        const epoch_diff: u64 = 11644473600 * 10_000_000;
-        const unix_100ns = if (ticks > epoch_diff) ticks - epoch_diff else 0;
-        return @intCast(unix_100ns / 10_000_000);
-    } else {
-        var ts: std.c.timespec = .{ .sec = 0, .nsec = 0 };
-        if (comptime builtin.os.tag == .linux) {
-            _ = std.os.linux.clock_gettime(.REALTIME, &ts);
-        } else {
-            _ = std.c.clock_gettime(.REALTIME, &ts);
-        }
-        return @intCast(ts.sec);
-    }
-}
-
-test "nowSecs is plausible" {
-    try std.testing.expect(nowSecs() > 1_700_000_000);
+    return @intCast(@divFloor(unixMilliseconds(), 1000));
 }
 
 test "randomBytes fills the buffer" {
-    var buf: [64]u8 = @splat(0);
-    try randomBytes(&buf);
-    try std.testing.expect(!std.mem.eql(u8, &buf, &(@as([64]u8, @splat(0)))));
+    var a: [64]u8 = @splat(0);
+    var b: [64]u8 = @splat(0);
+    randomBytes(&a);
+    randomBytes(&b);
+    try std.testing.expect(!std.mem.eql(u8, &a, &b));
 }
 
 /// Replacement for `std.testing.refAllDeclsRecursive`, removed in Zig 0.16.

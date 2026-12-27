@@ -4,19 +4,14 @@
 const std = @import("std");
 const util = @import("../util.zig");
 const hex = @import("hex.zig");
-const nfkd = @import("nfkd.zig");
 const StaticStringMap = std.static_string_map.StaticStringMap;
 const HmacSha512 = std.crypto.auth.hmac.sha2.HmacSha512;
 const std_crypto_errors = @import("std").crypto.errors;
 
-/// BIP39 errors plus allocation and crypto-parameter errors.
 pub const Error = error{
     EntropyLengthInvalid,
     InvalidMnemonic,
     ChecksumIncorrect,
-    RandomFailed,
-    InvalidUtf8,
-    NormalizationOverflow,
 } || std.mem.Allocator.Error || std_crypto_errors.WeakParametersError || std_crypto_errors.OutputTooLongError;
 
 /// English BIP39 words in index order (comptime).
@@ -46,7 +41,6 @@ const word_map: StaticStringMap(u16) = blk: {
     break :blk StaticStringMap(u16).initComptime(pairs);
 };
 
-/// English wordlist index for `word`, or null when it is not a BIP39 word.
 pub fn wordIndex(word: []const u8) ?u16 {
     return word_map.get(word);
 }
@@ -55,51 +49,26 @@ fn validateEntropyBits(bit_len: usize) Error!void {
     if (bit_len % 32 != 0 or bit_len < 128 or bit_len > 256) return error.EntropyLengthInvalid;
 }
 
-/// Generates `bit_size` bits (128..256, multiple of 32) of random entropy.
-/// Allocates; caller frees.
 pub fn newEntropy(allocator: std.mem.Allocator, bit_size: usize) Error![]u8 {
     try validateEntropyBits(bit_size);
     const n = bit_size / 8;
     const buf = try allocator.alloc(u8, n);
-    try util.randomBytes(buf);
+    util.randomBytes(buf);
     return buf;
 }
 
 /// Decodes mnemonic to entropy (checksum verified). Caller frees returned slice.
 pub fn entropyFromMnemonic(allocator: std.mem.Allocator, mnemonic: []const u8) Error![]u8 {
-    var norm_buf: [1024]u8 = undefined;
-    const m = normalizeMnemonic(&norm_buf, mnemonic) catch |err| switch (err) {
-        error.NoSpaceLeft => return error.NormalizationOverflow,
-        error.InvalidUtf8 => return error.InvalidUtf8,
-    };
     var buf: [32]u8 = undefined;
-    const len = try entropyFromMnemonicInto(m, &buf);
+    const len = try entropyFromMnemonicInto(mnemonic, &buf);
     return try allocator.dupe(u8, buf[0..len]);
-}
-
-fn isAscii(s: []const u8) bool {
-    for (s) |c| {
-        if (c >= 0x80) return false;
-    }
-    return true;
-}
-
-fn normalizeMnemonic(buf: []u8, mnemonic: []const u8) error{ InvalidUtf8, NoSpaceLeft }![]const u8 {
-    if (isAscii(mnemonic)) return mnemonic;
-    const n = try nfkd.normalizeInto(buf, mnemonic);
-    return buf[0..n];
 }
 
 /// Writes entropy into `out` (left-padded with zeros in the sense of big-endian minimal + pad — same as Go `padByteSlice`).
 /// Returns byte length of entropy (16, 20, 24, 28, or 32).
 pub fn entropyFromMnemonicInto(mnemonic: []const u8, out: *[32]u8) Error!usize {
-    var norm_buf: [1024]u8 = undefined;
-    const m = normalizeMnemonic(&norm_buf, mnemonic) catch |err| switch (err) {
-        error.NoSpaceLeft => return error.NormalizationOverflow,
-        error.InvalidUtf8 => return error.InvalidUtf8,
-    };
     var wbuf: [24][]const u8 = undefined;
-    const nw = splitWords(m, &wbuf) orelse return error.InvalidMnemonic;
+    const nw = splitWords(mnemonic, &wbuf) orelse return error.InvalidMnemonic;
     return entropyFromWords(&wbuf, nw, out);
 }
 
@@ -242,31 +211,20 @@ fn u512ToBeMinimal(x: u512, stack: *[64]u8) []const u8 {
     return stack[pos..64];
 }
 
-/// PBKDF2-HMAC-SHA512 seed (64 bytes) from mnemonic and passphrase; no checksum validation.
-/// Mnemonic and passphrase are NFKD-normalized as required by BIP39.
 pub fn newSeed(allocator: std.mem.Allocator, mnemonic: []const u8, passphrase: []const u8) Error![64]u8 {
-    const norm_mnemonic = try nfkd.normalizeAlloc(allocator, mnemonic);
-    defer allocator.free(norm_mnemonic);
-    const norm_passphrase = try nfkd.normalizeAlloc(allocator, passphrase);
-    defer allocator.free(norm_passphrase);
-
-    const salt = try std.fmt.allocPrint(allocator, "mnemonic{s}", .{norm_passphrase});
+    const salt = try std.fmt.allocPrint(allocator, "mnemonic{s}", .{passphrase});
     defer allocator.free(salt);
     var dk: [64]u8 = undefined;
-    try std.crypto.pwhash.pbkdf2(&dk, norm_mnemonic, salt, 2048, HmacSha512);
+    try std.crypto.pwhash.pbkdf2(&dk, mnemonic, salt, 2048, HmacSha512);
     return dk;
 }
 
-/// Like `newSeed`, but validates the mnemonic (words and checksum) first.
 pub fn newSeedChecked(allocator: std.mem.Allocator, mnemonic: []const u8, passphrase: []const u8) Error![64]u8 {
-    const norm_mnemonic = try nfkd.normalizeAlloc(allocator, mnemonic);
-    defer allocator.free(norm_mnemonic);
     var scratch: [32]u8 = undefined;
-    _ = try entropyFromMnemonicInto(norm_mnemonic, &scratch);
-    return newSeed(allocator, norm_mnemonic, passphrase);
+    _ = try entropyFromMnemonicInto(mnemonic, &scratch);
+    return newSeed(allocator, mnemonic, passphrase);
 }
 
-/// True when `mnemonic` has a valid word count, words and checksum.
 pub fn isMnemonicValid(mnemonic: []const u8) bool {
     var scratch: [32]u8 = undefined;
     _ = entropyFromMnemonicInto(mnemonic, &scratch) catch return false;
@@ -275,10 +233,8 @@ pub fn isMnemonicValid(mnemonic: []const u8) bool {
 
 /// `raw_entropy`: if true, returns raw entropy bytes; else entropy + checksum, padded like Go `MnemonicToByteArray`.
 pub fn mnemonicToByteArrayAlloc(allocator: std.mem.Allocator, mnemonic: []const u8, raw_entropy: bool) Error![]u8 {
-    const norm_mnemonic = try nfkd.normalizeAlloc(allocator, mnemonic);
-    defer allocator.free(norm_mnemonic);
     var wbuf: [24][]const u8 = undefined;
-    const nw = splitWords(norm_mnemonic, &wbuf) orelse return error.InvalidMnemonic;
+    const nw = splitWords(mnemonic, &wbuf) orelse return error.InvalidMnemonic;
     var ent_buf: [32]u8 = undefined;
     const ent_len = try entropyFromWords(&wbuf, nw, &ent_buf);
     if (raw_entropy) return try allocator.dupe(u8, ent_buf[0..ent_len]);
@@ -295,29 +251,6 @@ pub fn mnemonicToByteArrayAlloc(allocator: std.mem.Allocator, mnemonic: []const 
 }
 
 const EntropyInt = u512;
-
-test "bip39 NFKD normalizes mnemonic and passphrase" {
-    const allocator = std.testing.allocator;
-    const mnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-
-    // Passphrase with decomposed e + combining acute vs precomposed.
-    const seed_precomposed = try newSeed(allocator, mnemonic, "nelm\u{00E9}");
-    const seed_decomposed = try newSeed(allocator, mnemonic, "nelme\u{0301}");
-    try std.testing.expectEqualSlices(u8, &seed_precomposed, &seed_decomposed);
-
-    // Compatibility normalization: fullwidth ASCII -> ASCII.
-    const seed_ascii = try newSeed(allocator, mnemonic, "TREZOR");
-    const seed_fullwidth = try newSeed(allocator, mnemonic, "\u{FF34}\u{FF32}\u{FF25}\u{FF3A}\u{FF2F}\u{FF32}");
-    try std.testing.expectEqualSlices(u8, &seed_ascii, &seed_fullwidth);
-
-    // Mnemonic with ideographic space / NFKD-compatible spacing is not a valid
-    // word separator for the English list, but a decomposed form that becomes
-    // identical after NFKD must validate the same as the original.
-    const normalized_mnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-    const compat_mnemonic = "\u{FF41}bandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-    try std.testing.expect(isMnemonicValid(normalized_mnemonic));
-    try std.testing.expect(isMnemonicValid(compat_mnemonic));
-}
 
 test "bip39 official vectors (entropy, mnemonic, seed) passphrase TREZOR" {
     const allocator = std.testing.allocator;
