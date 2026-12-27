@@ -27,7 +27,8 @@ All notable changes to this project are documented here.
 - `zig build check`: compiles libraries, the C ABI smoke test, benchmark and
   examples without running them. CI cross-compiles `x86_64-windows` and
   `aarch64-macos` with both supported Zig versions.
-- CI job for bounded `fuzz` targets and a Zig `0.16.0` / `0.17.0` matrix.
+- CI job for bounded `fuzz` targets and a Zig `0.16.0` / `0.17.0` matrix, plus
+  native macOS/Windows test runs and cross-compilation checks.
 
 ### Changed
 
