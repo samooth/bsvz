@@ -242,7 +242,7 @@ const output = bsvz.transaction.Output{
     .locking_script = bsvz.script.Script.init(&[_]u8{0x6a}),
 };
 
-var raw = try allocator.alloc(u8, output.serializedLen());
+const raw = try allocator.alloc(u8, output.serializedLen());
 defer allocator.free(raw);
 _ = output.writeInto(raw);
 

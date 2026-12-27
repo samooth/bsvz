@@ -1,5 +1,6 @@
 comptime {
     _ = @import("external_coverage_notice.zig");
+    _ = @import("docs_snippets.zig");
     _ = @import("smoke.zig");
     _ = @import("go_control_flow_vectors.zig");
     _ = @import("go_corpus_accounting.zig");

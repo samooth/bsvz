@@ -4,12 +4,12 @@
 
 ```zig
 const priv = try bsvz.primitives.ec.PrivateKey.fromWif(allocator, wif_text);
-const pub = try priv.publicKey();
+const pubkey = try priv.publicKey();
 
 const address = try bsvz.compat.address.encodeP2pkhFromPublicKey(
     allocator,
     .mainnet,
-    pub,
+    pubkey,
 );
 defer allocator.free(address);
 ```
