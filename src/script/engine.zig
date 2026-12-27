@@ -483,7 +483,7 @@ fn executeIntoState(
                 // element limit before Genesis, before anything is allocated.
                 const size = try popElementSize(ctx, state);
                 if (size > std.math.maxInt(i32)) return error.NumberTooBig;
-                if (size > ctx.flags.maxElementSize()) return error.NumberTooBig;
+                if (size > ctx.flags.maxElementSize()) return error.ElementTooBig;
                 const value_bytes = try popOwned(state);
                 defer ctx.allocator.free(value_bytes);
                 // Go/BSV NUM2BIN decodes the source value using its current byte length

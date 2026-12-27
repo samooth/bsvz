@@ -100,7 +100,7 @@ fn fuzzScriptExecution(_: void, smith: *std.testing.Smith) !void {
     defer state.deinit(allocator);
     bsvz.script.engine.executeLockingScript(.{
         .allocator = allocator,
-        .flags = bsvz.script.engine.ExecutionFlags.postGenesisBsv(),
+        .flags = .{},
     }, &state, bsvz.script.Script.init(input)) catch {};
 }
 

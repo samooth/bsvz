@@ -170,7 +170,13 @@ const Totals = struct {
 
 fn runFile(path: []const u8, should_be_valid: bool) !Totals {
     const allocator = std.testing.allocator;
-    const file = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, allocator, .limited(4 * 1024 * 1024));
+    const file = std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, allocator, .limited(4 * 1024 * 1024)) catch |err| switch (err) {
+        error.FileNotFound => {
+            std.debug.print("skipping node tx corpus: {s} not found\n", .{path});
+            return .{};
+        },
+        else => return err,
+    };
     defer allocator.free(file);
     const parsed = try std.json.parseFromSlice(std.json.Value, allocator, file, .{});
     defer parsed.deinit();

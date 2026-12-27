@@ -1,6 +1,9 @@
+const std = @import("std");
+
 comptime {
     _ = @import("docs_snippets.zig");
     _ = @import("external_coverage_notice.zig");
+    if (@hasDecl(std.testing, "fuzz")) _ = @import("fuzz.zig");
     _ = @import("node_corpus.zig");
     _ = @import("node_vectors.zig");
     _ = @import("node_tx_corpus.zig");
