@@ -2,7 +2,17 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 0.4.0 - 2026-12-27
+
+### Added
+
+- Full public API documentation: `///` docs on every public function, type and
+  error set (539/539 `pub fn`), plus `//!` module docs for all 88 modules.
+- `CONTRIBUTING.md` and `SECURITY.md`, including the corpus and fuzz workflow.
+- `zig build check`: compiles libraries, the C ABI smoke test, benchmark and
+  examples without running them. CI cross-compiles `x86_64-windows` and
+  `aarch64-macos` with both supported Zig versions.
+- CI job for bounded `fuzz` targets and a Zig `0.16.0` / `0.17.0` matrix.
 
 ### Changed
 
@@ -16,6 +26,23 @@ All notable changes to this project are documented here.
   `beef.Ancestry` (passed to `atomicBeefFromTransactionWithOptions` or
   `spv.verifyWithAncestry`), so hydrated pointers can never dangle after a map
   mutation. `sourceOutputForInput` now returns the input's `source_output`.
+- The project supports Zig `0.16.0` and `0.17.0` (`minimum_zig_version =
+  0.16.0`). CI runs Debug, ReleaseSafe and ReleaseFast on both versions. The Go
+  corpus job is required and pinned to a full go-sdk commit SHA.
+- The canonical formatter is Zig 0.16.0: the 0.17 formatter rewrites
+  `@intFromEnum`/`@enumFromInt` to builtins that do not exist in 0.16.
+
+### Fixed
+
+- Windows builds: `util.randomBytes` links `bcryptprimitives` and compares the
+  `ProcessPrng` `BOOL` result correctly.
+- `docs/examples/keys-and-messages.md` no longer constructs a public key from
+  the removed `.bytes` field; the `benchmark` uses `toCompressedSec1()`.
+- `standard.isMultiSigOut` rejection tests no longer read an undefined byte
+  (failed in ReleaseFast under Zig 0.16.0).
+- `zig build fuzz` on Zig 0.16.0 reports a clear error instead of failing
+  inside the std test runner (`-ffuzz` requires Zig 0.17.0).
+- `http_post` keeps the Zig 0.16 `HostName` compatibility path.
 
 ## 0.3.1 - 2026-12-14
 
