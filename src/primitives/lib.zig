@@ -32,6 +32,8 @@ pub const keyshares = @import("keyshares.zig");
 pub const drbg = @import("drbg.zig");
 /// BIP39 mnemonics and seed derivation.
 pub const bip39 = @import("bip39.zig");
+/// Unicode NFKD normalization used by BIP39.
+pub const nfkd = @import("nfkd.zig");
 /// BIP32 hierarchical deterministic keys.
 pub const bip32 = @import("bip32.zig");
 /// BRC-43 invoice numbers.

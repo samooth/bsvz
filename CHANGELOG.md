@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+
+- BIP39 mnemonics and passphrases are NFKD-normalized before seed derivation
+  and validation (BIP39 requires NFKD), including fullwidth and decomposed
+  Unicode forms.
+
 ## 0.4.0 - 2026-12-27
 
 ### Added
