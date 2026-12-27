@@ -1,4 +1,5 @@
 const std = @import("std");
+const compat_std = @import("../compat_std.zig");
 const crypto = @import("../crypto/lib.zig");
 const primitives = @import("../primitives/lib.zig");
 const MerkleTreeParent = @import("merkle_tree_parent.zig").MerkleTreeParent;
@@ -158,13 +159,13 @@ pub const MerklePath = struct {
         const root_txid = target orelse return error.InvalidEncoding;
         if (self.path.len == 1 and self.path[0].len == 1) return root_txid;
 
-        var indexed = try std.ArrayList(std.AutoHashMap(u64, PathElement)).initCapacity(allocator, self.path.len);
+        var indexed = try std.ArrayList(compat_std.AutoHashMap(u64, PathElement)).initCapacity(allocator, self.path.len);
         defer {
             for (indexed.items) |*map| map.deinit();
             indexed.deinit(allocator);
         }
         for (self.path) |level| {
-            var map = std.AutoHashMap(u64, PathElement).init(allocator);
+            var map = compat_std.AutoHashMap(u64, PathElement).init(allocator);
             for (level) |leaf| {
                 try map.put(leaf.offset, leaf);
             }
@@ -282,13 +283,13 @@ pub const MerklePath = struct {
         const root_b = try other.computeRoot(allocator, null);
         if (!std.mem.eql(u8, &root_a.bytes, &root_b.bytes)) return error.InvalidEncoding;
 
-        var combined = try allocator.alloc(std.AutoHashMap(u64, PathElement), self.path.len);
+        var combined = try allocator.alloc(compat_std.AutoHashMap(u64, PathElement), self.path.len);
         defer {
             for (combined) |*map| map.deinit();
             allocator.free(combined);
         }
         for (self.path, 0..) |level, idx| {
-            combined[idx] = std.AutoHashMap(u64, PathElement).init(allocator);
+            combined[idx] = compat_std.AutoHashMap(u64, PathElement).init(allocator);
             for (level) |leaf| {
                 _ = try combined[idx].put(leaf.offset, leaf);
             }
@@ -332,7 +333,7 @@ fn pathElementLessThan(_: void, a: PathElement, b: PathElement) bool {
 }
 
 fn getOffsetLeaf(
-    levels: []std.AutoHashMap(u64, PathElement),
+    levels: []compat_std.AutoHashMap(u64, PathElement),
     layer: usize,
     offset: u64,
 ) ?PathElement {

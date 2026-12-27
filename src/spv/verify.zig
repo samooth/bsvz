@@ -1,4 +1,5 @@
 const std = @import("std");
+const compat_std = @import("../compat_std.zig");
 const interpreter = @import("../script/interpreter.zig");
 const context = @import("../script/context.zig");
 const standard = @import("../script/standard.zig");
@@ -184,7 +185,7 @@ fn verifyTransaction(
 ) !bool {
     const heights = activationHeightsOf(chain_tracker);
     const spend_height = mode.scriptSpendHeight();
-    var verified = std.AutoHashMap(chainhash.Hash, void).init(allocator);
+    var verified = compat_std.AutoHashMap(chainhash.Hash, void).init(allocator);
     defer verified.deinit();
     var queue: std.ArrayList(*const txmod.Transaction) = .empty;
     defer queue.deinit(allocator);
@@ -270,7 +271,7 @@ pub fn verifyBeef(
         if (paid_fee < required_fee) return error.FeeTooLow;
     }
 
-    var verified = std.AutoHashMap(chainhash.Hash, void).init(allocator);
+    var verified = compat_std.AutoHashMap(chainhash.Hash, void).init(allocator);
     defer verified.deinit();
     var queue: std.ArrayList(chainhash.Hash) = .empty;
     defer queue.deinit(allocator);
