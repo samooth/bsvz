@@ -204,7 +204,8 @@ pub const Transaction = struct {
                 cursor.* += src_len_varint.len;
                 const src_len = std.math.cast(usize, src_len_varint.value) orelse return error.Overflow;
                 if (src_len > 0) {
-                    if (!primitives.money.isValidAmount(satoshis)) return error.InvalidAmount;
+                    if (satoshis < 0) return error.NegativeOutput;
+                    if (satoshis > primitives.money.max_money) return error.OutputTooLarge;
                     try requireRemaining(bytes, cursor.*, src_len);
                     source_output = .{
                         .satoshis = satoshis,
@@ -240,7 +241,8 @@ pub const Transaction = struct {
         for (outputs) |*output| {
             try requireRemaining(bytes, cursor.*, 8);
             const satoshis = try readIntLE(i64, bytes, cursor);
-            if (!primitives.money.isValidAmount(satoshis)) return error.InvalidAmount;
+            if (satoshis < 0) return error.NegativeOutput;
+            if (satoshis > primitives.money.max_money) return error.OutputTooLarge;
             const script_len_varint = try primitives.varint.VarInt.parseCanonical(bytes[cursor.*..]);
             cursor.* += script_len_varint.len;
             const script_len = std.math.cast(usize, script_len_varint.value) orelse return error.Overflow;

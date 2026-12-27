@@ -97,7 +97,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: bsv-blockchain/go-sdk
-          ref: 9af7ce774f2001e45cb5423dfa3db8c3c1252fc4
+          ref: ead5b300fad76a97d02b4f7620687ef728ee0167
           path: go-sdk
       - name: Link corpus next to the repo
         run: ln -s "$PWD/go-sdk" ../go-sdk
