@@ -23,6 +23,20 @@
 extern "C" {
 #endif
 
+/* ── Hashes ────────────────────────────────────────────────────────── */
+
+/* SHA-256. out_hash capacity >= 32. */
+int bsvz_sha256(const unsigned char *data, size_t data_len,
+                unsigned char *out_hash, size_t out_capacity);
+
+/* Double-SHA256 (hash256). out_hash capacity >= 32. */
+int bsvz_hash256(const unsigned char *data, size_t data_len,
+                 unsigned char *out_hash, size_t out_capacity);
+
+/* RIPEMD160(SHA-256(data)) (hash160). out_hash capacity >= 20. */
+int bsvz_hash160(const unsigned char *data, size_t data_len,
+                 unsigned char *out_hash, size_t out_capacity);
+
 /* ── BIP39 ─────────────────────────────────────────────────────────── */
 
 /* Generate a BIP39 mnemonic. entropy_bits: 128, 160, 192, 224, or 256.
@@ -112,6 +126,45 @@ int bsvz_bsm_sign(const unsigned char *privkey,
 int bsvz_bsm_verify(const char *address, size_t addr_len,
                     const char *msg, size_t msg_len,
                     const unsigned char *sig, size_t sig_len);
+
+/* ── Addresses ─────────────────────────────────────────────────────── */
+
+/* Decode a P2PKH address. out_pubkey_hash capacity >= 20.
+ * out_network receives 0 (mainnet) or 1 (testnet). */
+int bsvz_address_decode_p2pkh(const char *address, size_t address_len,
+                              unsigned char *out_pubkey_hash, size_t out_hash_capacity,
+                              unsigned char *out_network);
+
+/* ── ECDSA (DER) ───────────────────────────────────────────────────── */
+
+/* Sign a 32-byte digest. out_sig capacity should be >= 72. */
+int bsvz_ecdsa_sign_der(const unsigned char *privkey,
+                        const unsigned char *digest,
+                        unsigned char *out_sig, size_t out_capacity,
+                        size_t *out_sig_len);
+
+/* Verify a DER signature over a 32-byte digest. Returns 0 if valid. */
+int bsvz_ecdsa_verify_der(const unsigned char *pubkey, size_t pubkey_len,
+                          const unsigned char *digest,
+                          const unsigned char *sig, size_t sig_len);
+
+/* ── Transactions ──────────────────────────────────────────────────── */
+
+/* txid (double-SHA256 of raw tx) in internal byte order. out_txid capacity >= 32. */
+int bsvz_tx_id(const unsigned char *raw, size_t raw_len,
+               unsigned char *out_txid, size_t out_capacity);
+
+/* txid as display-order hex string. out_hex capacity >= 64. */
+int bsvz_tx_id_hex(const unsigned char *raw, size_t raw_len,
+                   char *out_hex, size_t out_capacity, size_t *out_hex_len);
+
+/* ── Script ────────────────────────────────────────────────────────── */
+
+/* Standard P2PKH locking script from a 20-byte pubkey hash.
+ * out_script capacity should be >= 25 bytes. */
+int bsvz_script_p2pkh_lock(const unsigned char *pubkey_hash,
+                           unsigned char *out_script, size_t out_capacity,
+                           size_t *out_script_len);
 
 /* ── BRC-77 signed messages ────────────────────────────────────────── */
 

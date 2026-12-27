@@ -16,6 +16,8 @@ const compat_wif = bsvz.compat.wif;
 const compat_address = bsvz.compat.address;
 const compat_bsm = bsvz.compat.bsm;
 const msg_signed = bsvz.message.signed;
+const txmod = bsvz.transaction;
+const script_mod = bsvz.script;
 
 const alloc = std.heap.page_allocator;
 
@@ -54,6 +56,36 @@ fn copyFixedOut(src: []const u8, out_buf: [*c]u8, out_capacity: usize) c_int {
     if (out_buf == null) return ERR_INVALID_INPUT;
     if (out_capacity < src.len) return ERR_BUFFER_TOO_SMALL;
     @memcpy(out_buf[0..src.len], src);
+    return OK;
+}
+
+// ── Hashes ──────────────────────────────────────────────────────────────
+
+/// SHA-256 of `data`. out_hash must have capacity >= 32.
+export fn bsvz_sha256(data_ptr: [*c]const u8, data_len: usize, out_hash: [*c]u8, out_capacity: usize) c_int {
+    const data = inSlice(data_ptr, data_len) orelse return ERR_INVALID_INPUT;
+    if (out_hash == null or out_capacity < 32) return if (out_hash == null) ERR_INVALID_INPUT else ERR_BUFFER_TOO_SMALL;
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(data, &digest, .{});
+    @memcpy(out_hash[0..32], &digest);
+    return OK;
+}
+
+/// Double SHA-256 (Bitcoin hash256) of `data`. out_hash capacity >= 32.
+export fn bsvz_hash256(data_ptr: [*c]const u8, data_len: usize, out_hash: [*c]u8, out_capacity: usize) c_int {
+    const data = inSlice(data_ptr, data_len) orelse return ERR_INVALID_INPUT;
+    if (out_hash == null or out_capacity < 32) return if (out_hash == null) ERR_INVALID_INPUT else ERR_BUFFER_TOO_SMALL;
+    const digest = crypto.hash.hash256(data);
+    @memcpy(out_hash[0..32], &digest.bytes);
+    return OK;
+}
+
+/// RIPEMD160(SHA-256(data)) (Bitcoin hash160). out_hash capacity >= 20.
+export fn bsvz_hash160(data_ptr: [*c]const u8, data_len: usize, out_hash: [*c]u8, out_capacity: usize) c_int {
+    const data = inSlice(data_ptr, data_len) orelse return ERR_INVALID_INPUT;
+    if (out_hash == null or out_capacity < 20) return if (out_hash == null) ERR_INVALID_INPUT else ERR_BUFFER_TOO_SMALL;
+    const digest = crypto.hash.hash160(data);
+    @memcpy(out_hash[0..20], &digest.bytes);
     return OK;
 }
 
@@ -393,4 +425,108 @@ export fn bsvz_brc77_verify_for(
     const valid = msg_signed.verify(message, sig, recipient) catch return ERR_CRYPTO;
     if (!valid) return ERR_CRYPTO;
     return OK;
+}
+
+// ── Addresses ───────────────────────────────────────────────────────────
+
+/// Decode a P2PKH address. out_pubkey_hash must have capacity >= 20.
+/// out_network receives 0 for mainnet, 1 for testnet.
+export fn bsvz_address_decode_p2pkh(
+    address_ptr: [*c]const u8,
+    address_len: usize,
+    out_pubkey_hash: [*c]u8,
+    out_hash_capacity: usize,
+    out_network: [*c]u8,
+) c_int {
+    const address = inSlice(address_ptr, address_len) orelse return ERR_INVALID_INPUT;
+    const decoded = compat_address.decodeP2pkh(alloc, address) catch return ERR_INVALID_INPUT;
+    const rc = copyFixedOut(&decoded.pubkey_hash.bytes, out_pubkey_hash, out_hash_capacity);
+    if (rc != OK) return rc;
+    if (out_network == null) return ERR_INVALID_INPUT;
+    out_network[0] = switch (decoded.network) {
+        .mainnet => 0,
+        .testnet, .regtest => 1,
+    };
+    return OK;
+}
+
+// ── ECDSA (DER) ─────────────────────────────────────────────────────────
+
+/// Sign a 32-byte digest with a 32-byte private key. DER signature is written
+/// to out_sig (capacity should be >= 72). out_sig_len receives the length.
+export fn bsvz_ecdsa_sign_der(
+    privkey_ptr: [*c]const u8,
+    digest_ptr: [*c]const u8,
+    out_sig: [*c]u8,
+    out_capacity: usize,
+    out_sig_len: [*c]usize,
+) c_int {
+    const priv_bytes = inFixed(privkey_ptr, 32) orelse return ERR_INVALID_INPUT;
+    const digest_bytes = inFixed(digest_ptr, 32) orelse return ERR_INVALID_INPUT;
+    const priv = ec.PrivateKey.fromBytes(priv_bytes.*) catch return ERR_CRYPTO;
+    const sig = priv.signDigest(digest_bytes.*) catch return ERR_CRYPTO;
+    return copyToOut(sig.asSlice(), out_sig, out_capacity, out_sig_len);
+}
+
+/// Verify a DER signature over a 32-byte digest with a compressed SEC1 public
+/// key. Returns 0 if valid, ERR_INVALID_INPUT if invalid.
+export fn bsvz_ecdsa_verify_der(
+    pubkey_ptr: [*c]const u8,
+    pubkey_len: usize,
+    digest_ptr: [*c]const u8,
+    sig_ptr: [*c]const u8,
+    sig_len: usize,
+) c_int {
+    const pub_bytes = inSlice(pubkey_ptr, pubkey_len) orelse return ERR_INVALID_INPUT;
+    const digest_bytes = inFixed(digest_ptr, 32) orelse return ERR_INVALID_INPUT;
+    const sig_bytes = inSlice(sig_ptr, sig_len) orelse return ERR_INVALID_INPUT;
+    const pubkey = ec.PublicKey.fromSec1(pub_bytes) catch return ERR_INVALID_INPUT;
+    const der = crypto.signature.DerSignature.fromDer(sig_bytes) catch return ERR_INVALID_INPUT;
+    const ok = pubkey.verifyDigest(digest_bytes.*, der) catch return ERR_CRYPTO;
+    return if (ok) OK else ERR_INVALID_INPUT;
+}
+
+// ── Transactions ────────────────────────────────────────────────────────
+
+/// Compute the txid (double-SHA256 of raw tx bytes) in internal byte order.
+/// out_txid must have capacity >= 32.
+export fn bsvz_tx_id(raw_ptr: [*c]const u8, raw_len: usize, out_txid: [*c]u8, out_capacity: usize) c_int {
+    const raw = inSlice(raw_ptr, raw_len) orelse return ERR_INVALID_INPUT;
+    var tx = txmod.Transaction.parse(alloc, raw) catch return ERR_INVALID_INPUT;
+    defer tx.deinit(alloc);
+    const id = tx.txid(alloc) catch return ERR_INTERNAL;
+    return copyFixedOut(&id.bytes, out_txid, out_capacity);
+}
+
+/// Compute the txid as display-order hex string. out_hex capacity >= 64.
+export fn bsvz_tx_id_hex(
+    raw_ptr: [*c]const u8,
+    raw_len: usize,
+    out_hex: [*c]u8,
+    out_capacity: usize,
+    out_hex_len: [*c]usize,
+) c_int {
+    const raw = inSlice(raw_ptr, raw_len) orelse return ERR_INVALID_INPUT;
+    var tx = txmod.Transaction.parse(alloc, raw) catch return ERR_INVALID_INPUT;
+    defer tx.deinit(alloc);
+    const id = tx.txid(alloc) catch return ERR_INTERNAL;
+    const h = bsvz.primitives.chainhash.Hash{ .bytes = id.bytes };
+    var hex_buf: [bsvz.primitives.chainhash.MaxHashStringSize]u8 = undefined;
+    const hex_str = h.toHex(&hex_buf);
+    return copyToOut(hex_str, out_hex, out_capacity, out_hex_len);
+}
+
+// ── Script ──────────────────────────────────────────────────────────────
+
+/// Build a standard P2PKH locking script from a 20-byte pubkey hash.
+/// out_script capacity should be >= 25 bytes. out_len receives actual length.
+export fn bsvz_script_p2pkh_lock(
+    pubkey_hash_ptr: [*c]const u8,
+    out_script: [*c]u8,
+    out_capacity: usize,
+    out_script_len: [*c]usize,
+) c_int {
+    const pkh = inFixed(pubkey_hash_ptr, 20) orelse return ERR_INVALID_INPUT;
+    const script_bytes = script_mod.templates.p2pkh.encode(.{ .bytes = pkh.* });
+    return copyToOut(&script_bytes, out_script, out_capacity, out_script_len);
 }

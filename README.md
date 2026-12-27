@@ -102,7 +102,7 @@ if (bsvz_mnemonic_generate(128, mnemonic, sizeof(mnemonic), &mnemonic_len) != 0)
 }
 ```
 
-A C smoke test (`tests/c_abi_test.c`) is compiled against the header and run as part of `zig build test`.
+A C smoke test (`tests/c_abi_test.c`) is compiled against the header and run as part of `zig build test`. The ABI also exposes hashes, P2PKH address decode, DER ECDSA sign/verify, transaction txid (raw/hex) and a P2PKH locking-script builder.
 
 ## Documentation
 

@@ -77,6 +77,63 @@ int main(void) {
     rc = bsvz_brc77_verify_anyone("hellx", 5, sig, sig_len);
     assert(rc != 0);
 
+    /* Hashes: SHA-256("abc") and hash160(""). */
+    const unsigned char abc[3] = {'a', 'b', 'c'};
+    unsigned char sha[32];
+    rc = bsvz_sha256(abc, sizeof(abc), sha, sizeof(sha));
+    assert(rc == 0);
+    const unsigned char sha_abc[32] = {
+        0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea,
+        0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
+        0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c,
+        0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad,
+    };
+    assert(memcmp(sha, sha_abc, 32) == 0);
+
+    unsigned char h160[20];
+    rc = bsvz_hash160(NULL, 0, h160, sizeof(h160));
+    assert(rc == 0);
+    const unsigned char h160_empty[20] = {
+        0xb4, 0x72, 0xa2, 0x66, 0xd0, 0xbd, 0x89, 0xc1,
+        0x37, 0x06, 0xa4, 0x13, 0x2c, 0xcf, 0xb1, 0x6f,
+        0x7c, 0x3b, 0x9f, 0xcb,
+    };
+    assert(memcmp(h160, h160_empty, 20) == 0);
+
+    unsigned char h256[32];
+    rc = bsvz_hash256(NULL, 0, h256, sizeof(h256));
+    assert(rc == 0);
+    rc = bsvz_hash256(NULL, 0, h256, 31);
+    assert(rc == -3);
+
+    /* Address decode roundtrip + P2PKH lock script. */
+    unsigned char decoded_hash[20];
+    unsigned char network = 255;
+    rc = bsvz_address_decode_p2pkh(addr, addr_len, decoded_hash, sizeof(decoded_hash), &network);
+    assert(rc == 0 && network == 0);
+    rc = bsvz_address_decode_p2pkh(addr, addr_len, decoded_hash, 19, &network);
+    assert(rc == -3);
+
+    unsigned char lock_script[25];
+    size_t lock_len = 0;
+    rc = bsvz_script_p2pkh_lock(decoded_hash, lock_script, sizeof(lock_script), &lock_len);
+    assert(rc == 0 && lock_len == 25);
+    assert(lock_script[0] == 0x76 && lock_script[1] == 0xa9 && lock_script[2] == 0x14);
+
+    /* ECDSA DER sign/verify over a digest. */
+    unsigned char der_sig[80];
+    size_t der_len = 0;
+    rc = bsvz_ecdsa_sign_der(priv, sha, der_sig, sizeof(der_sig), &der_len);
+    assert(rc == 0 && der_len > 0);
+    rc = bsvz_ecdsa_verify_der(pubkey, sizeof(pubkey), sha, der_sig, der_len);
+    assert(rc == 0);
+    /* wrong digest fails */
+    unsigned char bad_digest[32];
+    memcpy(bad_digest, sha, 32);
+    bad_digest[0] ^= 0xff;
+    rc = bsvz_ecdsa_verify_der(pubkey, sizeof(pubkey), bad_digest, der_sig, der_len);
+    assert(rc != 0);
+
     printf("C ABI smoke test passed\n");
     return 0;
 }

@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+
+- C ABI: hash (`sha256`/`hash256`/`hash160`), P2PKH address decode, DER ECDSA
+  sign/verify, transaction txid (raw/hex) and P2PKH locking-script builder,
+  with header declarations and C smoke tests.
+- Compile-only checks for README/docs Zig snippets (`tests/docs_snippets.zig`).
+
 ### Fixed
 
 - BIP39 mnemonics and passphrases are NFKD-normalized before seed derivation
