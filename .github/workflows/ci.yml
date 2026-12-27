@@ -8,10 +8,11 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.zig == 'master' }}
     strategy:
       fail-fast: false
       matrix:
-        zig: ["0.16.0", "0.17.0"]
+        zig: ["0.16.0", "0.17.0", "master"]
     steps:
       - uses: actions/checkout@v5
       - uses: mlugg/setup-zig@v2
@@ -32,11 +33,12 @@ jobs:
   # Debug/ReleaseSafe/ReleaseFast matrix).
   test-native:
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.zig == 'master' }}
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
-        zig: ["0.16.0", "0.17.0"]
+        zig: ["0.16.0", "0.17.0", "master"]
     steps:
       - uses: actions/checkout@v5
       - uses: mlugg/setup-zig@v2
@@ -49,10 +51,11 @@ jobs:
   # platforms (binaries are not executed).
   cross:
     runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.zig == 'master' }}
     strategy:
       fail-fast: false
       matrix:
-        zig: ["0.16.0", "0.17.0"]
+        zig: ["0.16.0", "0.17.0", "master"]
         target: [x86_64-windows, aarch64-macos]
     steps:
       - uses: actions/checkout@v5

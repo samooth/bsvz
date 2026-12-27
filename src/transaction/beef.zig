@@ -2,6 +2,7 @@
 //! transaction graph validation and ancestor hydration.
 
 const std = @import("std");
+const compat_std = @import("../compat_std.zig");
 const primitives = @import("../primitives/lib.zig");
 const txmod = @import("transaction.zig");
 const Input = @import("input.zig").Input;
@@ -83,12 +84,12 @@ pub const ValidationResult = struct {
 const VerifyResult = struct {
     allocator: std.mem.Allocator,
     valid: bool = false,
-    roots: std.AutoHashMap(u32, primitives.chainhash.Hash),
+    roots: compat_std.AutoHashMap(u32, primitives.chainhash.Hash),
 
     fn init(allocator: std.mem.Allocator) VerifyResult {
         return .{
             .allocator = allocator,
-            .roots = std.AutoHashMap(u32, primitives.chainhash.Hash).init(allocator),
+            .roots = compat_std.AutoHashMap(u32, primitives.chainhash.Hash).init(allocator),
         };
     }
 
@@ -102,7 +103,7 @@ const VerifyResult = struct {
 pub const Beef = struct {
     allocator: std.mem.Allocator,
     bumps: []MerklePath,
-    transactions: std.AutoHashMap(primitives.chainhash.Hash, BeefTx),
+    transactions: compat_std.AutoHashMap(primitives.chainhash.Hash, BeefTx),
     /// Wire version used when serializing (BEEF_V1 or BEEF_V2).
     version: u32 = BEEF_V2,
     /// Last transaction read from a BEEF stream (the subject in BEEF v1).
@@ -113,7 +114,7 @@ pub const Beef = struct {
         return .{
             .allocator = allocator,
             .bumps = &.{},
-            .transactions = std.AutoHashMap(primitives.chainhash.Hash, BeefTx).init(allocator),
+            .transactions = compat_std.AutoHashMap(primitives.chainhash.Hash, BeefTx).init(allocator),
         };
     }
 
@@ -249,7 +250,7 @@ pub const Beef = struct {
         const keys = try collectKeys(self.allocator, &self.transactions);
         defer self.allocator.free(keys);
 
-        var txids_in_bumps = std.AutoHashMap(primitives.chainhash.Hash, void).init(self.allocator);
+        var txids_in_bumps = compat_std.AutoHashMap(primitives.chainhash.Hash, void).init(self.allocator);
         defer txids_in_bumps.deinit();
         for (self.bumps) |*bump| {
             if (bump.path.len == 0) continue;
@@ -260,9 +261,9 @@ pub const Beef = struct {
             }
         }
 
-        var valid_txids = std.AutoHashMap(primitives.chainhash.Hash, void).init(self.allocator);
+        var valid_txids = compat_std.AutoHashMap(primitives.chainhash.Hash, void).init(self.allocator);
         defer valid_txids.deinit();
-        var missing_inputs = std.AutoHashMap(primitives.chainhash.Hash, void).init(self.allocator);
+        var missing_inputs = compat_std.AutoHashMap(primitives.chainhash.Hash, void).init(self.allocator);
         defer missing_inputs.deinit();
 
         var has_proof: std.ArrayList(primitives.chainhash.Hash) = .empty;
@@ -510,10 +511,10 @@ pub const Beef = struct {
         const keys = try collectKeys(self.allocator, &self.transactions);
         defer self.allocator.free(keys);
 
-        var written = std.AutoHashMap(primitives.chainhash.Hash, void).init(self.allocator);
+        var written = compat_std.AutoHashMap(primitives.chainhash.Hash, void).init(self.allocator);
         defer written.deinit();
 
-        var referenced = std.AutoHashMap(primitives.chainhash.Hash, void).init(self.allocator);
+        var referenced = compat_std.AutoHashMap(primitives.chainhash.Hash, void).init(self.allocator);
         defer referenced.deinit();
         for (keys) |txid| {
             const entry = self.transactions.get(txid) orelse continue;
@@ -541,7 +542,7 @@ pub const Beef = struct {
         self: *const Beef,
         out: *std.ArrayList(u8),
         txid: primitives.chainhash.Hash,
-        written: *std.AutoHashMap(primitives.chainhash.Hash, void),
+        written: *compat_std.AutoHashMap(primitives.chainhash.Hash, void),
     ) !void {
         if (written.contains(txid)) return;
         const entry = self.transactions.get(txid) orelse return;
@@ -780,11 +781,11 @@ pub fn atomicBeefFromTransactionWithOptions(
     tx: *const txmod.Transaction,
     options: AtomicBeefOptions,
 ) ![]u8 {
-    var collected = std.AutoHashMap(primitives.chainhash.Hash, *const txmod.Transaction).init(allocator);
+    var collected = compat_std.AutoHashMap(primitives.chainhash.Hash, *const txmod.Transaction).init(allocator);
     defer collected.deinit();
     var ordered: std.ArrayList(primitives.chainhash.Hash) = .empty;
     defer ordered.deinit(allocator);
-    var seen = std.AutoHashMap(primitives.chainhash.Hash, void).init(allocator);
+    var seen = compat_std.AutoHashMap(primitives.chainhash.Hash, void).init(allocator);
     defer seen.deinit();
 
     var beef = Beef.init(allocator);
@@ -795,7 +796,7 @@ pub fn atomicBeefFromTransactionWithOptions(
     // instead of silently emitting an incomplete package.
     try collectAncestors(allocator, tx, txid, &collected, &ordered, &seen, options.ancestry, options.allow_partial);
 
-    var bump_indices = std.AutoHashMap(u32, usize).init(allocator);
+    var bump_indices = compat_std.AutoHashMap(u32, usize).init(allocator);
     defer bump_indices.deinit();
     var merged_bumps: std.ArrayList(MerklePath) = .empty;
     defer {
@@ -989,7 +990,7 @@ fn readTransactionsV2(beef: *Beef, bytes: []const u8, cursor: *usize) !void {
 /// they hold no pointers into the map, so mutation only changes what later
 /// lookups return (no dangling pointers).
 pub const Ancestry = struct {
-    transactions: *const std.AutoHashMap(primitives.chainhash.Hash, BeefTx),
+    transactions: *const compat_std.AutoHashMap(primitives.chainhash.Hash, BeefTx),
 
     /// Creates a view borrowing `beef`'s transaction map.
     pub fn fromBeef(beef: *const Beef) Ancestry {
@@ -1030,9 +1031,9 @@ fn collectAncestors(
     allocator: std.mem.Allocator,
     tx: *const txmod.Transaction,
     txid: primitives.chainhash.Hash,
-    collected: *std.AutoHashMap(primitives.chainhash.Hash, *const txmod.Transaction),
+    collected: *compat_std.AutoHashMap(primitives.chainhash.Hash, *const txmod.Transaction),
     ordered: *std.ArrayList(primitives.chainhash.Hash),
-    seen: *std.AutoHashMap(primitives.chainhash.Hash, void),
+    seen: *compat_std.AutoHashMap(primitives.chainhash.Hash, void),
     ancestry: ?Ancestry,
     allow_partial: bool,
 ) !void {
@@ -1069,7 +1070,7 @@ fn txidFor(allocator: std.mem.Allocator, tx: *const txmod.Transaction) !primitiv
 
 fn collectKeys(
     allocator: std.mem.Allocator,
-    map: *const std.AutoHashMap(primitives.chainhash.Hash, BeefTx),
+    map: *const compat_std.AutoHashMap(primitives.chainhash.Hash, BeefTx),
 ) ![]primitives.chainhash.Hash {
     const keys = try allocator.alloc(primitives.chainhash.Hash, map.count());
     var i: usize = 0;
@@ -1087,7 +1088,7 @@ fn collectKeys(
 
 fn collectHashKeys(
     allocator: std.mem.Allocator,
-    map: *const std.AutoHashMap(primitives.chainhash.Hash, void),
+    map: *const compat_std.AutoHashMap(primitives.chainhash.Hash, void),
 ) ![]primitives.chainhash.Hash {
     const keys = try allocator.alloc(primitives.chainhash.Hash, map.count());
     var i: usize = 0;

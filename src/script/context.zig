@@ -217,7 +217,7 @@ pub const TraceStep = struct {
 
 /// Ordered opcode snapshots from a traced execution.
 pub const ExecutionTrace = struct {
-    steps: std.ArrayListUnmanaged(TraceStep) = .empty,
+    steps: std.ArrayList(TraceStep) = .empty,
 
     /// Frees every step and the step list.
     pub fn deinit(self: *ExecutionTrace, allocator: std.mem.Allocator) void {
@@ -276,10 +276,10 @@ pub const ExecutionTrace = struct {
 
 /// Mutable VM state: stacks, conditionals and operation counters.
 pub const ExecutionState = struct {
-    stack: std.ArrayListUnmanaged([]u8) = .empty,
-    alt_stack: std.ArrayListUnmanaged([]u8) = .empty,
-    condition_stack: std.ArrayListUnmanaged(bool) = .empty,
-    else_seen_stack: std.ArrayListUnmanaged(bool) = .empty,
+    stack: std.ArrayList([]u8) = .empty,
+    alt_stack: std.ArrayList([]u8) = .empty,
+    condition_stack: std.ArrayList(bool) = .empty,
+    else_seen_stack: std.ArrayList(bool) = .empty,
     /// Number of `false` entries in `condition_stack`, kept in sync by the
     /// engine so `shouldExecute` is O(1).
     false_conditions: usize = 0,

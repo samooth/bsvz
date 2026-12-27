@@ -1,6 +1,7 @@
 //! secp256k1 key and curve wrapper (BRC-42 derivation, WIF, signing, key shares).
 
 const std = @import("std");
+const compat_std = @import("../compat_std.zig");
 const util = @import("../util.zig");
 const secp256k1 = @import("../crypto/secp256k1.zig");
 const sig = @import("../crypto/signature.zig");
@@ -197,7 +198,7 @@ pub const PrivateKey = struct {
         var seed: [64]u8 = undefined;
         try util.randomBytes(&seed);
 
-        var used = std.AutoHashMap(u256, void).init(allocator);
+        var used = compat_std.AutoHashMap(u256, void).init(allocator);
         defer used.deinit();
 
         var i: usize = 0;

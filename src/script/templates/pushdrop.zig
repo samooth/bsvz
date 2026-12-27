@@ -17,7 +17,7 @@ pub const Data = struct {
 /// Note: minimal encoding collapses the empty field and a single zero byte
 /// to `OP_0`, and decoding yields `{0}` (go-sdk behavior). The empty field
 /// therefore does not round-trip; this is inherent to the encoding.
-pub fn appendMinPush(a: std.mem.Allocator, buf: *std.ArrayListUnmanaged(u8), data: []const u8) !void {
+pub fn appendMinPush(a: std.mem.Allocator, buf: *std.ArrayList(u8), data: []const u8) !void {
     if (data.len == 0) {
         try buf.append(a, @intFromEnum(opcode.OP_0));
         return;
@@ -62,7 +62,7 @@ pub fn appendMinPush(a: std.mem.Allocator, buf: *std.ArrayListUnmanaged(u8), dat
 
 /// Lock-before PushDrop without wallet signing (fields only). Matches go `PushDrop.Lock` with `includeSignature=false`.
 pub fn encodeLockBefore(a: std.mem.Allocator, pubkey_sec1: []const u8, fields: []const []const u8) ![]u8 {
-    var buf: std.ArrayListUnmanaged(u8) = .empty;
+    var buf: std.ArrayList(u8) = .empty;
     errdefer buf.deinit(a);
     try appendMinPush(a, &buf, pubkey_sec1);
     try buf.append(a, @intFromEnum(opcode.OP_CHECKSIG));
@@ -112,7 +112,7 @@ fn verifyDropSuffix(chunks: []const @import("../chunk.zig").ScriptChunk, start: 
     return i == chunks.len;
 }
 
-fn freeDecodedFields(allocator: std.mem.Allocator, fields: *std.ArrayListUnmanaged([]const u8)) void {
+fn freeDecodedFields(allocator: std.mem.Allocator, fields: *std.ArrayList([]const u8)) void {
     for (fields.items) |field| allocator.free(field);
     fields.deinit(allocator);
 }
@@ -128,7 +128,7 @@ pub fn decodeLockBefore(allocator: std.mem.Allocator, script: Script) !?Data {
 
     const pk = secp.PublicKey.fromSec1(chunks[0].push_data.data) catch return null;
 
-    var fields: std.ArrayListUnmanaged([]const u8) = .empty;
+    var fields: std.ArrayList([]const u8) = .empty;
     errdefer freeDecodedFields(allocator, &fields);
 
     var i: usize = 2;

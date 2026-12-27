@@ -3,6 +3,7 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const zig_version = @import("builtin").zig_version;
 
     const root_module = b.createModule(.{
         .root_source_file = b.path("src/lib.zig"),
@@ -82,7 +83,12 @@ pub fn build(b: *std.Build) void {
         .root_module = c_test_module,
     });
     const run_c_test = b.addRunArtifact(c_test);
-    test_step.dependOn(&run_c_test.step);
+    // Zig 0.18-dev (master) currently fails to link this C exe against the Zig
+    // static lib (missing __zig_elf_* TLS/auxv symbols). Compile + run on the
+    // supported 0.16/0.17 toolchains; skip the run step on master.
+    if (zig_version.major == 0 and zig_version.minor < 18) {
+        test_step.dependOn(&run_c_test.step);
+    }
 
     const bench_module = b.createModule(.{
         .root_source_file = b.path("benchmarks/script_engine.zig"),
@@ -109,7 +115,6 @@ pub fn build(b: *std.Build) void {
     // Dedicated fuzzing requires Zig 0.17.0: Zig 0.16.0's std test runner does
     // not compile in `-ffuzz` mode (incompatible StackTrace types).
     const fuzz_step = b.step("fuzz", "Run fuzz targets (bound with --fuzz=N)");
-    const zig_version = @import("builtin").zig_version;
     if (zig_version.major == 0 and zig_version.minor < 17) {
         const fail = b.addFail(
             "zig build fuzz requires Zig 0.17.0 (Zig 0.16.0's std test runner does not compile in -ffuzz mode)",
@@ -150,6 +155,8 @@ pub fn build(b: *std.Build) void {
     // selected target without running anything. Used to check cross-compilation.
     const check_step = b.step("check", "Compile all artifacts and examples for the target");
     check_step.dependOn(b.getInstallStep());
-    check_step.dependOn(&c_test.step);
+    if (zig_version.major == 0 and zig_version.minor < 18) {
+        check_step.dependOn(&c_test.step);
+    }
     check_step.dependOn(examples_step);
 }

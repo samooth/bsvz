@@ -2,7 +2,7 @@
 
 ## Building and testing
 
-Requirements: Zig `0.16.0` or newer (CI verifies 0.16.0 and 0.17.0).
+Requirements: Zig `0.16.0` or newer (CI verifies 0.16.0 and 0.17.0; master/0.18-dev is tracked best-effort).
 
 ```bash
 zig build                 # libraries (bsvz, bsvz_c) + benchmark binary

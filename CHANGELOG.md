@@ -6,6 +6,10 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- Zig `0.18.0-dev` (master) support: compat shims for `ArrayListUnmanaged`
+  and the unmanaged hash-map API, plus a build guard for the C ABI smoke
+  test link on master.
+
 - C ABI: hash (`sha256`/`hash256`/`hash160`), P2PKH address decode, DER ECDSA
   sign/verify, transaction txid (raw/hex) and P2PKH locking-script builder,
   with header declarations and C smoke tests.

@@ -1,6 +1,7 @@
 //! Transaction verification: scripts, merkle proofs and BEEF ancestry.
 
 const std = @import("std");
+const compat_std = @import("../compat_std.zig");
 const interpreter = @import("../script/interpreter.zig");
 const txmod = @import("../transaction/lib.zig");
 
@@ -42,7 +43,7 @@ pub fn verifyWithAncestry(
     fee_model: ?txmod.fee_model.SatoshisPerKilobyte,
     ancestry: ?txmod.beef.Ancestry,
 ) !bool {
-    var verified = std.AutoHashMap(@import("../primitives/lib.zig").chainhash.Hash, void).init(allocator);
+    var verified = compat_std.AutoHashMap(@import("../primitives/lib.zig").chainhash.Hash, void).init(allocator);
     defer verified.deinit();
     var queue: std.ArrayList(*const txmod.Transaction) = .empty;
     defer queue.deinit(allocator);
@@ -117,7 +118,7 @@ pub fn verifyBeef(
         if (paid_fee < required_fee) return error.FeeTooLow;
     }
 
-    var verified = std.AutoHashMap(@import("../primitives/lib.zig").chainhash.Hash, void).init(allocator);
+    var verified = compat_std.AutoHashMap(@import("../primitives/lib.zig").chainhash.Hash, void).init(allocator);
     defer verified.deinit();
     var queue: std.ArrayList(@import("../primitives/lib.zig").chainhash.Hash) = .empty;
     defer queue.deinit(allocator);
@@ -250,7 +251,7 @@ test "verify walks source transaction ancestry through an Ancestry view" {
         .locking_script = .{ .bytes = &[_]u8{0x51} },
     };
 
-    var ancestry = std.AutoHashMap(@import("../primitives/lib.zig").chainhash.Hash, txmod.BeefTx).init(allocator);
+    var ancestry = compat_std.AutoHashMap(@import("../primitives/lib.zig").chainhash.Hash, txmod.BeefTx).init(allocator);
     defer ancestry.deinit();
     try ancestry.put(.{ .bytes = parent_txid.bytes }, .{
         .data_format = .RawTx,

@@ -1,4 +1,5 @@
 const std = @import("std");
+const compat_std = @import("support/compat_std.zig");
 
 var test_threaded: ?std.Io.Threaded = null;
 
@@ -25,7 +26,7 @@ fn accessOrRequire(rel_path: []const u8) !void {
 }
 
 const RowAccounting = struct {
-    counts: std.AutoHashMap(usize, usize),
+    counts: compat_std.AutoHashMap(usize, usize),
     duplicate_count: usize,
     first_duplicate_row: ?usize,
 
@@ -35,7 +36,7 @@ const RowAccounting = struct {
 };
 
 fn collectAccountedRowRefs(allocator: std.mem.Allocator) !RowAccounting {
-    var counts = std.AutoHashMap(usize, usize).init(allocator);
+    var counts = compat_std.AutoHashMap(usize, usize).init(allocator);
     errdefer counts.deinit();
 
     const io = testIo();
